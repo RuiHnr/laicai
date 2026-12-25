@@ -1,0 +1,4 @@
+﻿"Datum","Uhrzeit","Zeitzone","Beschreibung","Währung","Brutto","Entgelt","Netto","Guthaben","Transaktionscode","Absender E-Mail-Adresse","Name","Zugehöriger Transaktionscode"
+"20.12.2026","10:00:00","Europe/Berlin","Zahlung im Einzugsverfahren","EUR","-12,99","0,00","-12,99","0,00","P1","","Netflix",""
+"20.12.2026","10:00:00","Europe/Berlin","Bankgutschrift auf PayPal-Konto","EUR","12,99","0,00","12,99","12,99","F1","","","P1"
+"21.12.2026","18:00:00","Europe/Berlin","Handyzahlung","EUR","9,00","0,00","9,00","9,00","M1","","Ben Beispiel",""
