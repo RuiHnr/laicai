@@ -71,7 +71,7 @@ fun HomeScreen(
     val hold = LocalHold.current
     OnTapAgain { list.animateScrollToItem(0) }
     val selecting = picked.isNotEmpty()
-    Box(Modifier.fillMaxSize()) {
+    Page(bottom = padding.calculateBottomPadding(), title = false) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(follow), list, contentPadding = PaddingValues(top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp)) {
             item(key = "month") { MonthBlock(summary, block, { onList(EntryFilter(categories = setOf(it), fixed = false)) }, Modifier.padding(horizontal = 12.dp), { hold(Held.Month(summary.month)) }, { hold(Held.OfCategory(it, summary.month, withFixed = false)) }) }
             item(key = "tiles") { Tiles(summary, onSetLimit, onList) }
@@ -109,6 +109,7 @@ fun HomeScreen(
                     }
                 }
             }
+            item(key = "end") { PageEnd() }
         }
         SelectionOver(list, picked, shown, if (recentOpen) recent else emptyList(), padding.calculateTopPadding(), onPick)
     }

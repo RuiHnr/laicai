@@ -87,7 +87,7 @@ fun DetailScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, 
     }
     val underHeader by remember { derivedStateOf { scroll.value > headerHeight - 40 } }
     StatusBarOn(back.takeIf { !underHeader })
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).navigationBarsPadding().padding(bottom = 32.dp)) {
+    Page { Column(Modifier.fillMaxSize().verticalScroll(scroll).navigationBarsPadding().padding(bottom = 32.dp)) {
         CompositionLocalProvider(LocalContentColor provides back.ink()) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }.background(back).holdable(more(id)).statusBarsPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().padding(8.dp, 8.dp, 8.dp, 0.dp), Arrangement.SpaceBetween) {
@@ -114,6 +114,7 @@ fun DetailScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, 
         if (shown.overview.isDeleted(e)) {
             Text("You deleted this, so it isn't counted anywhere.", Modifier.padding(20.dp, 20.dp, 20.dp, 6.dp), style = MaterialTheme.typography.bodyLarge)
             BigButton("Restore", "refresh", { model.restore(listOf(id)) })
+            PageEnd()
             return@Column
         }
         if (e.partOf != null) shown.overview.shownIn(id)?.let { whole ->
@@ -193,7 +194,8 @@ fun DetailScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, 
             Toggle("Between my own accounts", "transfer", id in shown.ledger.ownTransfers) { model.setOwnTransfer(tx, it) }
         }
         if (e.parts.isNotEmpty()) TextButton({ model.split(id) }, Modifier.padding(horizontal = 8.dp)) { Text("Separate all") }
-    }
+        PageEnd()
+    } }
     if (renaming) RenameDialog(shown, e, model) { renaming = false }
 }
 

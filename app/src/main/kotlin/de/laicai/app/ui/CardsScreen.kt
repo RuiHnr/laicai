@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,10 +46,10 @@ fun CardsEditor(shown: Shown, month: YearMonth, padding: PaddingValues, onOption
     val none = remember { CardLinks({ _, _, _ -> }, {}, {}, {}, {}, {}) }
     val fixed = remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().padding(padding)) {
+    Page(bottom = padding.calculateBottomPadding()) { Column(Modifier.fillMaxSize().padding(padding)) {
         ScreenTitle(EDIT_CARDS) {
-            if (shown.ledger.insightCards != null) TextButton({ onChange("Cards reset", InsightCard.START) }) { Text("Reset") }
-            GlyphButton("check", "Done", onDone)
+            if (shown.ledger.insightCards != null) TitleButton("Reset") { onChange("Cards reset", InsightCard.START) }
+            TitleButton("check", "Done", onDone)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
             ReorderGrid(slots, 1, 60.dp, { order -> onChange(null, order.map { it.card }) }, Modifier.padding(horizontal = 12.dp), {
@@ -77,7 +76,7 @@ fun CardsEditor(shown: Shown, month: YearMonth, padding: PaddingValues, onOption
                 Text(kind.why, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
-    }
+    } }
 }
 
 @Composable

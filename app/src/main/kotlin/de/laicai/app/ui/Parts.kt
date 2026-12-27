@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -115,6 +118,22 @@ fun Glyph(name: String, label: String? = null, modifier: Modifier = Modifier, si
 @Composable
 fun GlyphButton(name: String, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = LocalContentColor.current) =
     IconButton(onClick, modifier.size(48.dp), enabled) { Glyph(name, label, tint = tint) }
+
+private val TitleShape = RoundedCornerShape(15.dp)
+
+/** For the actions next to the title of a [Page]: filled like the account and category buttons, so the waves stay behind them. */
+@Composable
+fun TitleButton(name: String, label: String, onClick: () -> Unit) =
+    Surface(onClick, Modifier.semantics { role = Role.Button }, shape = TitleShape, color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Box(Modifier.size(44.dp), Alignment.Center) { Glyph(name, label) }
+    }
+
+/** The same with a word. */
+@Composable
+fun TitleButton(text: String, onClick: () -> Unit) =
+    Surface(onClick, Modifier.padding(end = 4.dp).semantics { role = Role.Button }, shape = TitleShape, color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Box(Modifier.height(44.dp).padding(horizontal = 14.dp), Alignment.Center) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    }
 
 @Composable
 fun categoryColor(category: Category): Color = LocalLaicaiColors.current.palette[LocalLedger.current.styleOf(category).color]

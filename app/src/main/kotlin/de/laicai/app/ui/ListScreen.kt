@@ -139,17 +139,17 @@ fun ListScreen(
     }
     OnTapAgain { rows.animateScrollToItem(0) }
 
-    Box(Modifier.fillMaxSize()) {
+    Page(bottom = padding.calculateBottomPadding()) {
         LazyColumn(Modifier.fillMaxSize().swipeMonths(slide, month, onMonth, enabled = !dated), rows, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item(key = "title") {
                 ScreenTitle("Transactions") {
-                    GlyphButton(if (searching) "x" else "search", if (searching) "Close search" else "Search", {
+                    TitleButton(if (searching) "x" else "search", if (searching) "Close search" else "Search", {
                         searching = !searching
                         if (!searching) onFilter(filter.copy(query = ""))
                     })
                     val on = filter.hiddenCount + (if (hidden) 1 else 0) + if (inBin) 1 else 0
                     BadgedBox({ if (on > 0) Badge(containerColor = LocalLaicaiColors.current.bad, contentColor = Color.White) { Text("$on") } }) {
-                        GlyphButton("adjustments-horizontal", "More filters", { sheet = true })
+                        TitleButton("adjustments-horizontal", "More filters", { sheet = true })
                     }
                 }
             }
@@ -233,6 +233,7 @@ fun ListScreen(
                     }
                 }
             }
+            item(key = "end") { PageEnd() }
         }
         SelectionOver(rows, picked, shown, if (dated || closed.isEmpty()) list else list.filter { it.tx.date.header() !in closed }, padding.calculateTopPadding(), onSelect)
     }

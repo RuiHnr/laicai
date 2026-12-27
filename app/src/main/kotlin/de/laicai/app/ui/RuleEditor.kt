@@ -175,7 +175,7 @@ private fun EditorFrame(title: String, onBack: () -> Unit, onDelete: (() -> Unit
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphButton("arrow-left", "Back", onBack)
             Text(title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-            if (onDelete != null) GlyphButton("trash", "Delete this rule", onDelete)
+            if (onDelete != null) TitleButton("trash", "Delete this rule", onDelete)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             content()

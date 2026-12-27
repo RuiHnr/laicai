@@ -88,8 +88,8 @@ private fun Overview.example(part: RulePart): Entry? = entries.find { (it.tx.amo
 fun RuleFrame(title: String, onBack: () -> Unit, onRename: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, bottom: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Page {
     Scaffold(
         topBar = { TopAppBar({ Text(title, maxLines = 1) }, navigationIcon = { GlyphButton("arrow-left", "Back", onBack) }, actions = {
-            if (onRename != null) GlyphButton("pencil", "Rename", onRename)
-            if (onDelete != null) GlyphButton("trash", "Delete this rule", onDelete)
+            if (onRename != null) TitleButton("pencil", "Rename", onRename)
+            if (onDelete != null) TitleButton("trash", "Delete this rule", onDelete)
         }, colors = pageBar()) },
         bottomBar = bottom, containerColor = Color.Transparent,
     ) {

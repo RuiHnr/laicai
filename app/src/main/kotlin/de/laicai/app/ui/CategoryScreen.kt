@@ -85,8 +85,8 @@ fun CategoryScreen(shown: Shown, first: String, model: AppModel, onBack: () -> U
                 GlyphButton("arrow-left", "Back", onBack)
                 Text("Categories", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
                 val original = ledger.originalStyleOf(category)
-                if (original != null && style != original) TextButton({ model.setStyle(category, original) }) { Text("Reset") }
-                if (category != top || mains.size > 1) GlyphButton("trash", if (category == top) "Delete this category" else "Delete this subcategory", { deleting = true })
+                if (original != null && style != original) TitleButton("Reset") { model.setStyle(category, original) }
+                if (category != top || mains.size > 1) TitleButton("trash", if (category == top) "Delete this category" else "Delete this subcategory", { deleting = true })
             }
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)) {
                 Choice(listOf("Spending" to false, "Income" to true), income) { if (it != income) id = (if (it) ledger.incomeCategories else ledger.categories).first().id }

@@ -109,7 +109,7 @@ fun SplitScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, o
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton("arrow-left", "Back", onBack)
                 Text("Split", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-                if (ledger.splits.containsKey(id)) TextButton({ model.unsplitPurchase(id); onBack() }) { Text("Don't split") }
+                if (ledger.splits.containsKey(id)) TitleButton("Don't split") { model.unsplitPurchase(id); onBack() }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

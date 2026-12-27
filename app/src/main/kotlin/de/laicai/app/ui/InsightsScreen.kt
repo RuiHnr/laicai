@@ -95,8 +95,8 @@ fun InsightsScreen(
     OnTapAgain { scroll.animateScrollTo(0) }
     AnimatedContent(editing, Modifier.fillMaxSize(), { (fadeIn(tween(180, 60)) + scaleIn(spring(0.8f, 400f), 0.96f)).togetherWith(fadeOut(tween(90))) }, label = "editing") { edits ->
     if (edits) CardsEditor(shown, month, padding, { changing = it }, onCards) { onEditing(false) }
-    else Column(Modifier.fillMaxSize().swipeMonths(slide, month, onMonth).verticalScroll(scroll).padding(padding).padding(bottom = 24.dp)) {
-        ScreenTitle("Insights") { GlyphButton("pencil", EDIT_CARDS, { onEditing(true) }) }
+    else Page(bottom = padding.calculateBottomPadding()) { Column(Modifier.fillMaxSize().swipeMonths(slide, month, onMonth).verticalScroll(scroll).padding(padding).padding(bottom = 24.dp)) {
+        ScreenTitle("Insights") { TitleButton("pencil", EDIT_CARDS, { onEditing(true) }) }
         if (accounts.size > 1) Row(Modifier.horizontalScroll(pills).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Pill(only.isEmpty(), { picked = emptyList() }, role = Role.RadioButton) { Text("All", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge) }
             ReorderRow(accounts, 10.dp, onAccounts, pills) { a, tap -> Pill(a.id in only, { tap { pick(a) } }, role = Role.RadioButton) { AccountPillContent(accounts, a) } }
@@ -107,7 +107,8 @@ fun InsightsScreen(
             Cards(cards, data, go, withFixed, onMonth, { if (accounts.size > 1) { pick(it); scope.launch { scroll.animateScrollTo(0) } } }, CardActions({ changing = it }, { replace(it, cards[it].copy(collapsed = !cards[it].collapsed)) }, { onEditing(true) }))
         }
         if (cards.isEmpty()) BigButton("Add a card", "plus", { onEditing(true) })
-    }
+        PageEnd()
+    } }
     }
     changing?.let { i ->
         cards.getOrNull(i)?.let { card -> CardOptions(card, { replace(i, it) }, { changing = null; go.editCategories() }) { changing = null } }

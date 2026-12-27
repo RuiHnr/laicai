@@ -99,18 +99,19 @@ fun App(model: AppModel, locked: Boolean, phoneHasLock: Boolean, onUnlock: () ->
 }
 
 @Composable
-private fun Locked(onUnlock: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+private fun Locked(onUnlock: () -> Unit) = Page { Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
     Glyph("lock", size = 48.dp)
     Text("Laicai is locked", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge)
     Button(onUnlock, Modifier.padding(top = 16.dp)) { Text("Unlock") }
-}
+    PageEnd()
+} }
 
 @Composable
 private fun Unreadable(model: AppModel) {
     val backup = rememberBackup(model)
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { model.notices.collect { snackbar.showSnackbar(it.text) } }
-    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Page { Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             Text("Your saved data can't be opened", style = MaterialTheme.typography.titleLarge)
             Text("The phone no longer has the key for it, which can happen after a reset. Restore your last backup, or start again. The old file is kept either way.")
@@ -118,7 +119,7 @@ private fun Unreadable(model: AppModel) {
             TextButton(model::startFresh) { Text("Start with an empty app") }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
+    } }
 }
 
 private enum class Tab(val label: String, val icon: String) {
