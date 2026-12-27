@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "laicai"
-include(":core", ":fints", ":app")
+include(":core", ":fints", ":connect", ":app")

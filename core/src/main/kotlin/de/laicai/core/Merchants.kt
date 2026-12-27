@@ -20,11 +20,43 @@ object Merchants {
         return tx.name.ifBlank { tx.purpose }.ifBlank { "Unknown" }.trim()
     }
 
+    private val place = Regex("""(//.*|/[^/]+/[A-Z]{2,3})$""")
+    private val thanks = Regex("""[\s.]+sagt[\s.]+danke\b.*$""", RegexOption.IGNORE_CASE)
+    private val branch = Regex("""[\s,.]+(filiale|fil\.?|nr\.?|store)\s*\d+.*$""", RegexOption.IGNORE_CASE)
+    private val number = Regex("""[\s,.#*-]+\d{2,}$""")
+    private val company = Regex("""[\s,]+(gmbh( ?& ?co\.?)?( ?kg)?|ag|ab|kg|ohg|ug|se|mbh|inc\.?|ltd\.?|b\.?v\.?|e\.?u\.?|s\.?a\.?r\.?l\.?( et cie\.?)?|s\.?c\.?a\.?)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * [displayName] without what only the bank needs: legal forms, branch numbers and thanks. A
+     * known brand is written the way it writes itself.
+     */
+    fun cleanName(tx: Tx): String {
+        val raw = displayName(tx)
+        var name = raw.replace(place, "").replace(thanks, "").replace(branch, "").trim()
+        // One can hide behind the other, as in "Nord GmbH 4711".
+        repeat(3) { name = name.replace(number, "").replace(company, "").trim() }
+        if (name.count { it.isLetter() } < 2) name = raw
+        name = calm(name)
+        val brand = Brands.of(tx)?.label ?: return name
+        // "Amazon Prime" says more than "Amazon", but a long rest is only an address or an order number.
+        val rest = name.split(' ').takeIf { it.size == 2 && it[0].equals(brand, ignoreCase = true) && it[1].all(Char::isLetter) } ?: return brand
+        return "$brand ${rest[1]}"
+    }
+
+    /** Not everything has to shout. Short words can be initials, so they stay. */
+    private fun calm(name: String): String {
+        if (name.any { it.isLowerCase() }) return name
+        return name.split(' ').joinToString(" ") { w -> if (w.count { it.isLetter() } <= 3) w else w.lowercase().replaceFirstChar { it.uppercase() } }
+    }
+
     /** Stable key used to remember corrections for a shop across its slightly different spellings. */
     fun key(tx: Tx): String {
-        val words = words(displayName(tx)).filter { it !in noise }
+        val words = nameWords(displayName(tx))
         return words.take(2).joinToString(" ").ifEmpty { displayName(tx).lowercase() }
     }
+
+    /** Words that say who it is, without filler such as "GmbH" or the "danke" in "REWE SAGT DANKE". */
+    fun nameWords(name: String): List<String> = words(name).filter { it !in noise }
 
     fun words(text: String): List<String> =
         text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length > 1 }

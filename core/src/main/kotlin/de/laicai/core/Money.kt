@@ -26,10 +26,15 @@ object Money {
         return value.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).toLong()
     }
 
-    fun format(cents: Long, sign: Boolean = false): String {
-        val a = abs(cents)
-        val euros = (a / 100).toString().reversed().chunked(3).joinToString(".").reversed()
-        val prefix = if (cents < 0) "\u2212" else if (sign && cents > 0) "+" else ""
-        return "$prefix$euros,${(a % 100).toString().padStart(2, '0')}\u00a0€"
+    fun format(cents: Long, sign: Boolean = false): String =
+        "${prefix(cents, sign)}${grouped(abs(cents) / 100)},${(abs(cents) % 100).toString().padStart(2, '0')}\u00a0€"
+
+    /** Without cents, for averages and charts, where they would only distract. */
+    fun rounded(cents: Long, sign: Boolean = false): String {
+        val euros = (abs(cents) + 50) / 100
+        return "${if (euros == 0L) "" else prefix(cents, sign)}${grouped(euros)}\u00a0€"
     }
+
+    private fun prefix(cents: Long, sign: Boolean) = if (cents < 0) "\u2212" else if (sign && cents > 0) "+" else ""
+    private fun grouped(euros: Long) = euros.toString().reversed().chunked(3).joinToString(".").reversed()
 }

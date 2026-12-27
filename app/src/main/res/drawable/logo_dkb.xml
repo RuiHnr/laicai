@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DKB's logo, only used to mark the DKB account. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="128" android:viewportHeight="128">
+    <group android:scaleX="1.5133" android:scaleY="1.5015" android:translateX="-94.721" android:translateY="-160.45">
+        <path android:fillColor="#148DEA" android:pathData="M71.748,109.37 H138.347 A6.66,6.66 0 0 1 145.007,116.03 V183.258 A6.66,6.66 0 0 1 138.347,189.918 H71.748 A6.66,6.66 0 0 1 65.088,183.258 V116.03 A6.66,6.66 0 0 1 71.748,109.37 Z" />
+        <path android:fillColor="#F9F9F9" android:pathData="m82.351 162.23c3.6206 0 6.1005-0.54988 8.8284-3.2492 2.5295-2.4494 3.7694-5.7486 3.7694-9.6977 0-4.299-1.2895-7.7482-3.7694-10.098-2.7279-2.5994-5.6045-3.1493-9.7212-3.1493h-8.878v26.194zm-0.84316-5.7486h-2.5791v-14.797h2.5295c4.6622 0 7.1917 2.6494 7.1917 7.3483 0 5.1488-2.2815 7.4482-7.1421 7.4482z" />
+        <group android:scaleX="1.8508" android:scaleY="1.968" android:translateX="29.489" android:translateY="-391.56">
+            <path android:fillColor="#F9F9F9" android:pathData="M43.964 268.08 L40.052 274.36 L40.052 268.08 L36.776 268.08 L36.776 281.39 L40.052 281.39 L40.052 275.63 L43.532 281.39 L47.444 281.39 L43.202 274.86 L47.571 268.08 Z" />
+        </group>
+        <path android:fillColor="#F9F9F9" android:fillType="evenOdd" android:pathData="m120.03 162.23h7.1373c3.4222 0 5.8029-0.24995 7.6876-1.9496 1.6367-1.4996 2.5295-3.6991 2.5295-6.1486 0-3.1493-1.4879-5.0988-4.4638-6.0486 2.2319-1.1497 3.2238-2.8493 3.2238-5.5987 0-4.099-2.7279-6.4485-8.0348-6.4485h-8.0796zm5.3518-5.4987v-5.4987h2.0335c2.5295 0 3.6702 0.54987 3.6702 2.7993 0 2.0995-1.1407 2.6994-3.5214 2.6994zm0-10.498v-4.6989h2.0831c1.9839 0 2.9263 0.74982 2.9263 2.4494s-1.0912 2.2495-3.4718 2.2495z" />
+    </group>
+</vector>

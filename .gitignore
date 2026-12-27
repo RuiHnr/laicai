@@ -6,6 +6,8 @@ local.properties
 *.iml
 # Signing key and its passwords. Back these up, but never commit them.
 keystore/
+# Never commit the key to your accounts
+*.pem
 # Never commit real bank data
 *.csv
 !app/src/androidTest/assets/*.csv

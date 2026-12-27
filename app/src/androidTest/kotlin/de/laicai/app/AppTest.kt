@@ -3,8 +3,10 @@ package de.laicai.app
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -63,17 +65,18 @@ class AppTest {
         rule.runOnUiThread { model.setLimit(60000) }
         shot("2-home")
 
-        rule.onAllNodesWithText("Merge into Trattoria Roma", substring = true).onFirst().performClick()
+        rule.onAllNodesWithContentDescription("into Trattoria Roma", substring = true).onFirst().performClick()
         idle { ledger.allocations.isNotEmpty() }
         shot("3-merged")
 
-        rule.onNodeWithText("Transactions").performClick()
+        rule.onNodeWithContentDescription("Transactions").performClick()
         shot("4-list")
         rule.onAllNodesWithText("Trattoria Roma").onFirst().performClick()
         shot("5-bill")
-        rule.onNodeWithText("Merge another payback").performClick()
+        rule.onNodeWithText("Merge more").performClick()
         shot("6-pick")
         rule.onAllNodesWithText("Anna Beispiel").onFirst().performClick()
+        rule.onNodeWithText("Merge 1 selected").performClick()
         rule.onNodeWithText("20,00").performTextReplacement("15,50")
         shot("7-amount")
         rule.onNodeWithText("Merge").performClick()
@@ -81,16 +84,24 @@ class AppTest {
         assertEquals(3550L, ledger.allocations.sumOf { it.amount })
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
 
+        rule.onNodeWithContentDescription("Search").performClick()
         rule.onNodeWithText("Search all months").performTextInput("hausverw")
         rule.onAllNodesWithText("Hausverwaltung Nord").onFirst().performClick()
         rule.onNodeWithText("Fixed cost").performScrollTo().performClick()
         idle { ledger.merchantFixed.values.contains(true) }
         shot("8-fixed")
+        rule.onNodeWithText("Merge").performScrollTo().performClick()
+        rule.onNodeWithText("Search").performTextInput("netflix")
+        rule.onAllNodesWithText("Netflix").onFirst().performClick()
+        rule.onNodeWithText("Merge 1 selected").performClick()
+        rule.onNodeWithText("Merge").performClick()
+        idle { ledger.groups.isNotEmpty() }
+        shot("8b-group")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
 
-        rule.onNodeWithText("Insights").performClick()
+        rule.onNodeWithContentDescription("Insights").performClick()
         shot("9-insights")
-        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithContentDescription("Settings").performClick()
         shot("a-settings")
 
         // Backup, then wipe, then restore.

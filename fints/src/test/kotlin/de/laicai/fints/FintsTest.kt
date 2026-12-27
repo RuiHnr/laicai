@@ -1,5 +1,7 @@
 package de.laicai.fints
 
+import de.laicai.core.Bank
+import de.laicai.core.search
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,35 +43,66 @@ class FintsTest {
                 ":62F:C261222EUR40,00", "-",
             ).joinToString("\r\n"),
         )
-        val rows = result.flatData.mapNotNull(DkbClient::row)
+        val rows = result.flatData.mapNotNull(FintsClient::row)
         assertEquals(listOf(-8000L, 2000L), rows.map { it.amount })
         assertEquals(listOf("Trattoria Roma", "Max Muster"), rows.map { it.name })
         assertEquals(LocalDate.of(2026, 12, 21), rows[0].date)
         assertTrue(rows[1].purpose.contains("Essen"))
     }
 
+    private val sparkasse = FintsBanks.sparkassen().first { it.code == "37050198" }
+
+    @Test fun keepsOnlyTheTextOfAPurpose() {
+        assertEquals("Miete Januar", FintsClient.purpose("EREF+NOTPROVIDEDMREF+M1CRED+DE98SVWZ+Miete JanuarABWA+Max"))
+        assertEquals("Miete Januar", FintsClient.purpose(" Miete Januar "))
+        assertEquals("EREF+1SVWZ+", FintsClient.purpose("EREF+1SVWZ+"))
+    }
+
     @Test fun prefersApprovalInTheApp() {
-        assertEquals("940", DkbClient.chooseMethod("920:chipTAN optisch|940:DKB-App"))
-        assertEquals("920", DkbClient.chooseMethod("920:chipTAN optisch"))
+        assertEquals("940", FintsClient.chooseMethod("920:chipTAN optisch|940:DKB-App"))
+        assertEquals("920", FintsClient.chooseMethod("920:chipTAN optisch"))
+        assertEquals("923", FintsClient.chooseMethod("910:chipTAN manuell|911:chipTAN optisch|922:pushTAN|923:pushTAN-cas"))
+        assertEquals("910", FintsClient.chooseMethod("911:chipTAN optisch|913:chipTAN-QR|910:chipTAN manuell"))
+    }
+
+    @Test fun showsTheBanksOwnInstructions() {
+        assertEquals("Bitte TAN eingeben\nfür Konto 1", FintsClient.instructions("pushTAN\nTAN\n\nBitte <b>TAN</b> eingeben<br>für Konto 1"))
+    }
+
+    @Test fun knowsTheSparkassen() {
+        val all = FintsBanks.sparkassen()
+        assertTrue("${all.size}", all.size > 300)
+        assertEquals(all.size, all.map { it.code }.toSet().size)
+        assertEquals("Sparkasse KölnBonn", sparkasse.name)
+        assertTrue(sparkasse.host, sparkasse.host.startsWith("banking-") && sparkasse.host.endsWith("/fints30"))
+        for (q in listOf("köln bonn", "Koelnbonn", "koln", "3705 0198", "DE12 3705 0198 0000 0000 00")) assertTrue(q, sparkasse in all.search(q))
+        assertEquals(emptyList<Bank>(), all.search(" "))
+        assertEquals("Hamburger Sparkasse", all.search("hamburger").single().name)
     }
 
     @Test fun explainsBankErrors() {
-        assertTrue(DkbClient.explain(Exception("x", Exception("9942:PIN falsch"))).passwordRejected)
-        assertTrue("registration" in DkbClient.explain(Exception("9078:Produkt nicht registriert")).message!!)
-        assertFalse(DkbClient.explain(Exception("timeout 19942")).passwordRejected)
+        assertTrue(FintsClient.explain(sparkasse, Exception("x", Exception("9942:PIN falsch"))).passwordRejected)
+        assertTrue("registration" in FintsClient.explain(sparkasse, Exception("9078:Produkt nicht registriert")).message!!)
+        assertFalse(FintsClient.explain(sparkasse, Exception("timeout 19942")).passwordRejected)
+        assertFalse(FintsClient.explain(sparkasse, Exception("9941:TAN ungültig")).passwordRejected)
+        assertTrue(FintsClient.explain(sparkasse, Exception("x", FintsException("Cancelled.", cancelled = true)), "9942").cancelled)
     }
 
     /** Starts the whole library up to the first network call, which nothing answers here. */
     @Test fun unreachableBankGivesAClearMessage() {
         val file = File.createTempFile("session", ".dat").also { it.delete() }
         try {
-            DkbClient(file, "1.0", host = "127.0.0.1/fints").fetch(
-                DkbLogin("user", "secret", "TEST", "key"), LocalDate.now(),
-                object : DkbClient.Listener { override fun waitingForApproval() = fail() },
+            FintsClient(sparkasse.copy(host = "127.0.0.1/fints"), file, "1.0").fetch(
+                FintsLogin("user", "secret", "TEST", "key"), { _, _ -> LocalDate.now() },
+                object : FintsClient.Listener {
+                    override fun waitingForApproval() = fail()
+                    override fun tan(instructions: String, image: ByteArray?) = null
+                    override fun device(names: List<String>) = null
+                },
             )
             fail("must not succeed")
-        } catch (e: DkbException) {
-            assertEquals("DKB can't be reached. Check your internet connection.", e.message)
+        } catch (e: FintsException) {
+            assertEquals("Sparkasse KölnBonn can't be reached. Check your internet connection.", e.message)
         } finally {
             file.delete()
         }

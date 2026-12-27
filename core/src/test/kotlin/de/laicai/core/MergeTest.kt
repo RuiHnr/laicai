@@ -61,7 +61,7 @@ class MergeTest {
     }
 
     @Test fun mergeNeverExceedsEitherSide() {
-        val l = Ledger().add(giro(row("20.12.26", "Bistro", "", "-10,00"), row("21.12.26", "Max Muster", "", "25,00"))).pay("Max", "Bistro", 99999)
+        val l = Ledger().add(giro(row("20.12.26", "Bistro", "", "-10,00"), row("21.12.26", "Max Muster", "", "25,00"))).pay("Max", "Bistro")
         assertEquals(1000L, l.allocations.single().amount)
         assertEquals("merging again replaces instead of adding", l.allocations, l.pay("Max", "Bistro").allocations)
         assertEquals(0L, Overview(l).summary(dec).spent)
@@ -79,6 +79,97 @@ class MergeTest {
         assertEquals(70000L, s.fixed)
         assertEquals(42000L, s.left)
         assertNull(Overview(dinner.copy(monthlyLimit = null)).summary(dec).left)
+    }
+
+    // --- Any transactions as one ---
+
+    private val home = Ledger(monthlyLimit = 200000).add(
+        giro(
+            row("01.12.26", "Hausverwaltung Nord", "Miete", "-700,00"), row("03.01.27", "Stadtwerke", "Strom", "-90,00"),
+            row("05.12.26", "Vodafone", "Internet", "-40,00"), row("06.12.26", "Max Muster", "Anteil", "750,00"),
+            row("07.12.26", "Max Muster", "Rest", "10,00"), row("08.12.26", "Umbuchung", "Sparen", "-100,00"),
+        ),
+    )
+    private fun Ledger.combine(lead: String, vararg others: String, name: String? = null) = Merging.combine(this, find(lead).id, others.map { find(it).id }, name)
+    private fun Ledger.shown(name: String) = Overview(this).shownIn(find(name).id)!!
+
+    @Test fun rentAndElectricityBecomeOne() {
+        val l = home.combine("Haus", "Stadtwerke")
+        val view = Overview(l)
+        val both = l.shown("Stadtwerke")
+        assertEquals("Hausverwaltung Nord + Stadtwerke", both.title)
+        assertEquals(-79000L, both.net)
+        assertEquals(-79000L, both.gross)
+        assertEquals(2, both.parts.size)
+        assertEquals(home.txs.size - 1, view.visible.size)
+        assertEquals("all of it counts in the month of the first", 79000L + 4000 + 10000, view.summary(dec).spent)
+        assertEquals(0L, view.summary(jan).spent)
+        assertEquals(79000L, view.summary(dec).byCategory.first { it.first == Category.HOUSING }.second)
+        assertEquals(home, Merging.split(l, l.find("Stadtwerke").id))
+    }
+
+    @Test fun paybackCoversTheWholeGroup() {
+        val group = home.combine("Haus", "Stadtwerke")
+        val share = group.find("Max").let { m -> group.txs.first { it.amount == 75000L }.id to m }.first
+        val l = Merging.merge(group, share, group.find("Stadtwerke").id)
+        assertEquals("more than the rent alone could take", 75000L, Merging.merged(l, share, l.find("Haus").id))
+        val shown = l.shown("Haus")
+        assertEquals(-4000L, shown.net)
+        assertEquals("listed once", listOf(75000L), shown.paybacks.map { it.amount })
+        assertEquals(listOf(75000L), Overview(l).mergedInto(share).map { it.amount })
+        assertEquals(home.combine("Haus", "Stadtwerke"), Merging.unmerge(l, share, l.find("Haus").id))
+        val apart = Merging.split(l, l.find("Haus").id)
+        assertTrue("nothing goes below zero apart", apart.txs.filter { it.amount < 0 }.all { Merging.share(apart, it) >= 0 })
+    }
+
+    @Test fun bothDirectionsMergeAtOnceAndOwnMoneyIsLeftOut() {
+        val transfer = Merging.setOwnTransfer(home, home.find("Umbuchung").id, true)
+        val l = Merging.combine(transfer, transfer.find("Haus").id, transfer.txs.map { it.id })
+        assertEquals(-(70000L + 9000 + 4000 - 75000 - 1000), l.shown("Haus").net)
+        assertEquals(EntryKind.TRANSFER, l.shown("Umbuchung").kind)
+        assertEquals(1, Overview(l).visible.size)
+    }
+
+    @Test fun mergingAgainAddsAndTakingOutRemoves() {
+        val l = home.combine("Haus", "Stadtwerke").combine("Vodafone", "Stadtwerke", name = "Wohnung")
+        assertEquals(1, l.groups.size)
+        assertEquals(-83000L, l.shown("Haus").net)
+        assertEquals("Wohnung", l.shown("Haus").title)
+        assertEquals("Vodafone + 2 more", Merging.rename(l, l.find("Haus").id, " ").shown("Haus").title)
+        val two = Merging.takeOut(l, l.find("Vodafone").id)
+        assertEquals(-79000L, two.shown("Haus").net)
+        assertEquals("the last two part together", emptyList<TxGroup>(), Merging.takeOut(two, l.find("Haus").id).groups)
+    }
+
+    @Test fun mergedTransactionsSurviveBackupAndOldFilesStillOpen() {
+        val l = home.combine("Haus", "Stadtwerke", name = "Wohnung")
+        assertEquals(l, LedgerJson.decode(LedgerJson.encode(l)))
+        val old = dinner.pay("Max", "Trattoria")
+        val json = String(LedgerJson.encode(old))
+        assertFalse("written like the first version did", "groups" in json || "pausedAllocations" in json)
+        assertEquals(old, LedgerJson.decode(json.toByteArray()))
+    }
+
+    @Test fun ownTransferSetsMergesAsideAndBringsThemBack() {
+        val merged = dinner.pay("Max", "Trattoria").pay("Anna", "Trattoria")
+        val id = merged.find("Trattoria").id
+        val off = Merging.setOwnTransfer(merged, id, true)
+        assertEquals(EntryKind.TRANSFER, off.shown("Trattoria").kind)
+        assertEquals("the paybacks count as received again", 4000L, Overview(off).summary(dec).received)
+        val on = Merging.setOwnTransfer(off, id, false)
+        assertEquals(merged.allocations.toSet(), on.allocations.toSet())
+        assertTrue(on.pausedAllocations.isEmpty() && on.ownTransfers.isEmpty())
+        val used = Merging.setOwnTransfer(off.pay("Max", "Haus"), id, false)
+        assertEquals("money used elsewhere meanwhile isn't used twice", 0L, Merging.unassigned(used, used.find("Max")))
+        val group = home.combine("Haus", "Stadtwerke")
+        assertTrue(Merging.setOwnTransfer(group, group.find("Stadtwerke").id, true).let { g -> Overview(g).visible.none { "Haus" in it.title } })
+    }
+
+    @Test fun groupSurvivesThePayPalImport() {
+        val l = Ledger().add(giro(shopAtBank, row("23.12.26", "Vodafone", "", "-40,00"))).combine("Vodafone", "PayPal").add(payPal(*shopAtPayPal))
+        assertEquals(1, l.pairs.size)
+        assertEquals(-5299L, l.shown("Vodafone").net)
+        assertEquals(5299L, Overview(l).summary(dec).spent)
     }
 
     // --- PayPal seen from both sides ---
@@ -160,6 +251,21 @@ class MergeTest {
         assertTrue(Suggestions.of(Overview(fixed)).none { s -> s.candidates.any { it.bill.fixed } })
     }
 
+    @Test fun dankeIsNotAShop() {
+        val l = Ledger().add(
+            giro(row("21.12.26", "Trattoria Roma", "", "-80,00"), row("20.12.26", "REWE SAGT DANKE 4711", "", "-43,17"), row("22.12.26", "Anna Beispiel", "Danke!", "20,00")),
+        )
+        assertEquals(listOf("Trattoria Roma"), Suggestions.of(Overview(l)).single().candidates.map { it.bill.title })
+        val named = l.add(giro(row("22.12.26", "Ben Beispiel", "Rewe", "7,00")))
+        assertEquals("REWE", Suggestions.of(Overview(named)).first { it.payback.title == "Ben Beispiel" }.candidates.first().bill.title)
+    }
+
+    @Test fun suggestsAMergedBillByItsTotal() {
+        val l = home.combine("Haus", "Stadtwerke").add(giro(row("09.12.26", "Anna Beispiel", "Strom Stadtwerke", "395,00")))
+        val s = Suggestions.of(Overview(l)).first { it.payback.title == "Anna Beispiel" }.candidates.first()
+        assertEquals(-79000L, s.bill.net)
+    }
+
     @Test fun suggestsARefundForItsPurchase() {
         val l = Ledger().add(giro(row("10.12.26", "Zalando SE", "Bestellung", "-60,00"), row("20.12.26", "Zalando SE", "Erstattung", "35,00")))
         assertEquals("Zalando SE", Suggestions.of(Overview(l)).single().candidates.single().bill.tx.name)
@@ -172,7 +278,7 @@ class MergeTest {
             giro(row("20.12.26", "REWE SAGT DANKE 4711", "", "-10,00"), row("21.12.26", "REWE Markt GmbH", "", "-5,00"), row("21.12.26", "Unbekannt XY", "", "-1,00")),
         )
         val guessed = Overview(l).entries.associate { it.tx.name to it.category }
-        assertEquals(Category.GROCERIES, guessed["REWE SAGT DANKE 4711"])
+        assertEquals(Category.SUPERMARKET, guessed["REWE SAGT DANKE 4711"])
         assertEquals(Category.OTHER, guessed["Unbekannt XY"])
         val learned = l.copy(merchantCategory = mapOf(Merchants.key(l.find("REWE SAGT")) to Category.SHOPPING))
         assertEquals("a correction applies to every spelling", Category.SHOPPING, Overview(learned).entry(l.find("REWE Markt").id)!!.category)

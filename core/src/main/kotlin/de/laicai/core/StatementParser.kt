@@ -132,12 +132,6 @@ object StatementParser {
 
     private val memoTypes = Regex("autorisierung|authorization|einbehaltung|account hold|general hold|payment hold", RegexOption.IGNORE_CASE)
     private val conversion = Regex("währungsumrechnung|currency conversion", RegexOption.IGNORE_CASE)
-    private val ownMoney = Regex(
-        "bankgutschrift|bank deposit|kartengutschrift|card deposit|kreditkarteneinzahlung|" +
-            "eingeleitete abbuchung|initiated withdrawal|allgemeine abbuchung|general withdrawal",
-        RegexOption.IGNORE_CASE,
-    )
-
     private class PayPalRow(
         val at: LocalDateTime, val type: String, val name: String, val note: String, val currency: String,
         val amount: Long, val balance: Long?, val id: String, val related: String,
@@ -194,7 +188,7 @@ object StatementParser {
                 purpose = p.note.ifBlank { p.type },
                 externalId = p.id,
                 relatedId = p.related.ifBlank { null },
-                role = if (ownMoney.containsMatchIn(p.type)) TxRole.INTERNAL else TxRole.NORMAL,
+                role = PayPalRows.role(p.type, p.name, cents),
             )
         }
 

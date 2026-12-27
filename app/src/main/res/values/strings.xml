@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_left">Left to spend</string>
+    <string name="widget_left_text">What is left of your monthly limit</string>
+    <string name="widget_spent">Spent this month</string>
+    <string name="widget_spent_text">What you spent, split by category</string>
+    <string name="widget_ring">Spending ring</string>
+    <string name="widget_ring_text">What you spent, as a ring around the number</string>
+    <string name="widget_bar">Left and spent</string>
+    <string name="widget_bar_text">Both numbers in one slim row</string>
+    <string name="widget_overview">Overview</string>
+    <string name="widget_overview_text">Spent, left, fixed costs and income</string>
+    <string name="widget_loading">Laicai</string>
+</resources>

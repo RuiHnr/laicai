@@ -15,7 +15,7 @@ object LocalDateSerializer : KSerializer<LocalDate> {
 }
 
 @Serializable
-enum class AccountKind { DKB_GIRO, DKB_CARD, PAYPAL }
+enum class AccountKind { DKB_GIRO, DKB_CARD, PAYPAL, SPARKASSE_GIRO, SPARKASSE_CARD }
 
 @Serializable
 data class Account(
@@ -57,27 +57,18 @@ data class Tx(
 data class Allocation(val paybackId: String, val billId: String, val amount: Long)
 
 /**
- * The same money seen in two accounts. [bankId] is always the DKB side and is left out of all
+ * The same money seen in two accounts. [bankId] is always the bank's side and is left out of all
  * totals; [otherId] is the PayPal row, or the other own account for a plain transfer.
  */
 @Serializable
 data class TransferPair(val bankId: String, val otherId: String)
 
+/**
+ * Several transactions in the same direction shown as one, such as rent and electricity. The first
+ * id leads: its date, category and fixed-cost setting stand for all of them.
+ */
 @Serializable
-enum class Category(val label: String) {
-    GROCERIES("Groceries"),
-    EATING_OUT("Eating out"),
-    TRANSPORT("Transport"),
-    HOUSING("Housing"),
-    SHOPPING("Shopping"),
-    LEISURE("Leisure"),
-    SUBSCRIPTIONS("Subscriptions"),
-    HEALTH("Health"),
-    INSURANCE("Insurance"),
-    TRAVEL("Travel"),
-    CASH("Cash"),
-    OTHER("Other"),
-}
+data class TxGroup(val txIds: List<String>, val name: String? = null)
 
 /** Everything the app knows. Immutable: every action returns a new ledger. */
 @Serializable
@@ -98,4 +89,35 @@ data class Ledger(
     /** Payback ids for which merge suggestions were dismissed. */
     val dismissed: Set<String> = emptySet(),
     val monthlyLimit: Long? = null,
+    val groups: List<TxGroup> = emptyList(),
+    /** Merges of rows in [ownTransfers], kept so they come back when the mark is removed. */
+    val pausedAllocations: List<Allocation> = emptyList(),
+    /** The look of your own categories, and of built-in ones whose color or icon was changed; see [styleOf]. */
+    val categoryStyles: Map<Category, CategoryStyle> = emptyMap(),
+    /** Categories you added, deleted ones included, so an id is never used twice. */
+    val ownCategories: List<Category> = emptyList(),
+    /** Names of your own categories, and of built-in ones you renamed; see [nameOf]. */
+    val categoryNames: Map<Category, String> = emptyMap(),
+    /** Deleted categories, each with the one that took over its transactions; see [current]. */
+    val deletedCategories: Map<Category, Category> = emptyMap(),
+    /** Purchases that count toward several categories, by transaction id; see [Splitting]. */
+    val splits: Map<String, List<SplitPart>> = emptyMap(),
+    /** Merges that repeat, such as rent and electricity every month; see [MergeRules]. */
+    val mergeRules: List<MergeRule> = emptyList(),
+    /** Categories of received money: like [txCategory] and [merchantCategory], which are for spending. */
+    val txIncome: Map<String, Category> = emptyMap(),
+    val merchantIncome: Map<String, Category> = emptyMap(),
+    /** Categories you moved, with everything listed next to them; see [withOrder]. */
+    val categoryOrder: List<Category> = emptyList(),
+    /** The cards you chose for Insights, or null for the ones the app starts with; see [cards]. */
+    val insightCards: List<InsightCard>? = null,
+    /** Your own names for shops and people, by [Merchants.key]. */
+    val merchantNames: Map<String, String> = emptyMap(),
+    /** Rows you deleted. They stay in [txs], so that an import still knows them; see [Deleting]. */
+    val deleted: Set<String> = emptySet(),
+    /** Rules that sort transactions into categories, the most important one first; see [CategoryRules]. */
+    val categoryRules: List<CategoryRule> = emptyList(),
 )
+
+/** How a shop or person is called on screen: your own name, or a tidy version of the bank's. */
+fun Ledger.titleOf(tx: Tx): String = merchantNames[Overview.key(tx)] ?: Overview.cleanName(tx)

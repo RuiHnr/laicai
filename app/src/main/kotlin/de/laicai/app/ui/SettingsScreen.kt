@@ -3,10 +3,12 @@ package de.laicai.app.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,74 +25,102 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.laicai.app.AppModel
 import de.laicai.app.BuildConfig
 import de.laicai.app.Shown
+import de.laicai.app.data.ago
+import de.laicai.core.Account
 import de.laicai.core.Money
+import de.laicai.core.nameOf
+import de.laicai.core.shopCategories
 import java.time.LocalDate
 
 @Composable
 fun SettingsScreen(
-    shown: Shown, model: AppModel, padding: PaddingValues, hasLogin: Boolean, phoneHasLock: Boolean,
-    onImport: () -> Unit, onSetLimit: () -> Unit, onConnect: () -> Unit, unlock: (String, () -> Unit) -> Unit,
+    shown: Shown, model: AppModel, padding: PaddingValues, phoneHasLock: Boolean,
+    onImport: () -> Unit, onCategories: () -> Unit, onRules: () -> Unit, onNames: () -> Unit, onSetLimit: () -> Unit, onAccount: (Account) -> Unit, onlineState: String, onOnline: () -> Unit, banksState: String, onBanks: () -> Unit,
 ) {
     val backup = rememberBackup(model)
-    var loginOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
-        SectionTitle("Budget")
-        Item("Monthly limit", shown.ledger.monthlyLimit?.let { Money.format(it) } ?: "Not set", onClick = onSetLimit)
+    val saved by model.backup.collectAsStateWithLifecycle()
+    val scroll = rememberScrollState()
+    OnTapAgain { scroll.animateScrollTo(0) }
+    Page(bottom = padding.calculateBottomPadding()) { Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(padding)) {
+        ScreenTitle("Settings")
+        SettingsItem("Monthly limit", "lantern", shown.ledger.monthlyLimit?.let { Money.format(it) } ?: "Not set", onClick = onSetLimit)
 
-        SectionTitle("Transactions")
-        Item("Import CSV files", "From DKB's web banking or PayPal's website", onClick = onImport)
-        if (model.canConnect) {
-            if (hasLogin) {
-                Item("Refresh from DKB", "You approve it in the DKB app", onClick = onConnect)
-                Item("Delete the DKB login", "Removes it from this phone. Your transactions stay.") { model.deleteLogin() }
-            } else {
-                Item("Connect to DKB", if (phoneHasLock) "Needs the FinTS registration number" else "Set up a screen lock on your phone first") { if (phoneHasLock) loginOpen = true }
+        SettingsItem("Categories", "palette", "Names, order, subcategories and looks", onClick = onCategories)
+        val rules = remember(shown) { shown.overview.shopCategories().size + shown.ledger.let { it.categoryRules.size + it.mergeRules.size } }
+        SettingsItem("Rules", "repeat", if (rules == 0) "Categorize and merge by themselves" else if (rules == 1) "1 rule" else "$rules rules", onClick = onRules)
+        val renamed = shown.ledger.merchantNames.values.distinct().size
+        SettingsItem("Names", "pencil", if (renamed == 0) "Rename shops and people" else "$renamed renamed", onClick = onNames)
+
+        val accounts = shown.ledger.accounts
+        if (accounts.isNotEmpty()) SectionTitle("Accounts")
+        if (accounts.isNotEmpty()) ReorderGrid(accounts, 1, 73.dp, model::orderAccounts, last = null) { a ->
+            Row(Modifier.rowCard().fillMaxSize().padding(start = 14.dp, end = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                AccountLogo(a.kind, size = 44.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(accounts.nameOf(a), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    a.iban?.let { Text(it.chunked(4).joinToString(" "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                GlyphButton("pencil", "Rename ${accounts.nameOf(a)}", { onAccount(a) })
             }
         }
 
+        SectionTitle("Transactions")
+        SettingsItem("Import CSV files", "file-import", "From DKB or PayPal", onClick = onImport)
+        if (model.online != null) SettingsItem("DKB and PayPal, directly", "refresh", onlineState, onClick = onOnline)
+        model.banks?.let { SettingsItem("${it.connection.brand.label}, directly", "refresh", banksState, onClick = onBanks) }
+
         SectionTitle("Backup")
-        Item("Save a backup", "One password-protected file with everything", onClick = backup.save)
-        Item("Restore a backup", "Replaces what is in the app now", onClick = backup.restore)
+        SettingsItem("Save a backup", "database-export", if (saved.savedAt == 0L) "None saved yet. One password-protected file" else "Last saved ${ago(saved.savedAt)}", onClick = backup.save)
+        SettingsItem("Restore a backup", "database-import", "Replaces what is in the app now", onClick = backup.restore)
 
         SectionTitle("Privacy")
         Text(
-            if (model.canConnect) "Your data is stored encrypted on this phone. This version has internet access, which it uses only to talk to DKB when you refresh."
+            if (model.online != null) "Your data is stored encrypted on this phone. This version has internet access, which it uses only to read your accounts: a Sparkasse directly, DKB and PayPal through Enable Banking."
+            else if (model.banks != null) "Your data is stored encrypted on this phone. This version has internet access, which it uses only to talk to DKB when you refresh."
             else "Your data is stored encrypted on this phone. This version has no internet access, so nothing can leave it unless you save a backup.",
             Modifier.padding(20.dp, 4.dp),
         )
         if (!phoneHasLock) Text("Your phone has no screen lock, so the app can't lock itself either.", Modifier.padding(20.dp, 4.dp), color = MaterialTheme.colorScheme.error)
-        Text("Version ${BuildConfig.VERSION_NAME}", Modifier.padding(20.dp, 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (loginOpen) LoginDialog({ loginOpen = false }) { user, password, product ->
-        loginOpen = false
-        unlock("Protect your DKB login") { model.saveLogin(user, password, product) }
-    }
+        Text("Version ${BuildConfig.VERSION_NAME}", Modifier.padding(20.dp, 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PageEnd()
+    } }
 }
 
 @Composable
-private fun Item(title: String, detail: String, onClick: () -> Unit) =
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp, 12.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun SettingsItem(title: String, icon: String, detail: String, onClick: () -> Unit) =
+    Row(Modifier.rowCard().fillMaxWidth().clickable(onClick = onClick).padding(14.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Badge(icon, MaterialTheme.colorScheme.background)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Glyph("chevron-right", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
 @Composable
 fun LimitDialog(current: Long?, onClose: () -> Unit, onSave: (Long?) -> Unit) {
-    var text by remember { mutableStateOf(current?.let { Money.format(it).removeSuffix("\u00a0€") } ?: "") }
-    val cents = Money.parse(text)
-    val valid = text.isBlank() || (cents != null && cents > 0)
+    val before = current?.let { Money.format(it).removeSuffix("\u00a0€") }.orEmpty()
+    // Everything is selected, so typing replaces it.
+    var text by remember { mutableStateOf(TextFieldValue(before, TextRange(0, before.length))) }
+    val cents = Money.parse(text.text)
+    val valid = text.text.isBlank() || (cents != null && cents > 0)
     AlertDialog(
         onClose, title = { Text("Monthly limit") },
         text = {
             OutlinedTextField(
-                text, { text = it }, label = { Text("Amount in €") }, singleLine = true, isError = !valid,
+                text, { text = it }, Modifier.focusFirst(), label = { Text("Amount in €") }, singleLine = true, isError = !valid,
                 supportingText = { Text("Fixed costs don't count. Leave it empty for no limit.") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
@@ -147,27 +177,7 @@ private fun PasswordDialog(saving: Boolean, onClose: () -> Unit, onDone: (String
 }
 
 @Composable
-private fun LoginDialog(onClose: () -> Unit, onDone: (String, String, String) -> Unit) {
-    var user by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var product by remember { mutableStateOf("") }
-    AlertDialog(
-        onClose, title = { Text("Connect to DKB") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Use your DKB web banking login. It's stored encrypted behind your fingerprint, and the app can only read, not send money.")
-                OutlinedTextField(user, { user = it }, label = { Text("DKB user name") }, singleLine = true)
-                Secret("DKB password", password) { password = it }
-                OutlinedTextField(product, { product = it }, label = { Text("FinTS registration number") }, singleLine = true)
-            }
-        },
-        confirmButton = { TextButton({ onDone(user, password, product) }, enabled = user.isNotBlank() && password.isNotEmpty() && product.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Secret(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
-    value, onChange, label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+fun Secret(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = OutlinedTextField(
+    value, onChange, modifier, label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
 )

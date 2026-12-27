@@ -21,10 +21,12 @@ object Suggestions {
         val bills = view.visible.filter { it.kind == EntryKind.SPENDING && it.net < 0 && !it.fixed }
         val newest = view.ledger.txs.maxOfOrNull { it.date } ?: return emptyList()
         val incoming = view.visible.filter {
-            it.kind == EntryKind.INCOME && it.tx.id !in view.ledger.dismissed && it.tx.date >= newest.minusDays(RECENT_DAYS)
+            it.kind == EntryKind.INCOME && it.tx.amount > 0 && it.txs.none { t -> t.id in view.ledger.dismissed } && it.tx.date >= newest.minusDays(RECENT_DAYS)
         }
         return incoming.mapNotNull { p ->
-            if (notPayback.containsMatchIn(p.tx.name + " " + p.tx.purpose)) return@mapNotNull null
+            if (p.txs.any { notPayback.containsMatchIn(it.name + " " + it.purpose) }) return@mapNotNull null
+            // Salary, an allowance or a category of your own says that nobody is paying you back.
+            if (p.category.top != Category.MONEY_BACK && p.category.top != Category.OTHER_INCOME) return@mapNotNull null
             val candidates = bills.mapNotNull { b -> score(p, b)?.let { Suggestion.Candidate(b, p.net, it) } }
                 .filter { it.score >= THRESHOLD }
                 .sortedWith(compareByDescending<Suggestion.Candidate> { it.score }.thenByDescending { it.bill.tx.date })
@@ -39,17 +41,17 @@ object Suggestions {
         if (days < -3 || days > MAX_DAYS) return null
         if (payback.net > -bill.net) return null
 
-        val billWords = Merchants.words(bill.title).filter { it.length > 2 }.toSet()
-        val refund = Merchants.key(payback.tx) == Merchants.key(bill.tx)
+        val billWords = (bill.txs.map(Merchants::displayName) + bill.parts.map { it.title } + bill.title).flatMap(Merchants::nameWords).filter { it.length > 2 }.toSet()
+        val refund = bill.txs.any { Merchants.key(payback.tx) == Merchants.key(it) }
         if (!refund && company.containsMatchIn(payback.tx.name)) return null
 
         var score = 0
         if (refund) score += 6
         if (Merchants.words(payback.tx.purpose).any { it in billWords }) score += 5
-        if (mentions(payback.tx.purpose, bill.category)) score += 3
-        if ((1..10).any { n -> kotlin.math.abs(payback.net * n + bill.tx.amount) <= n }) score += 3
-        if (bill.paybacks.any { it.tx.amount == payback.tx.amount }) score += 2
-        if (bill.category in social) score += 1
+        if (bill.categories.any { mentions(payback.tx.purpose, it.top) }) score += 3
+        if ((1..10).any { n -> kotlin.math.abs(payback.net * n + bill.gross) <= n }) score += 3
+        if (bill.paybacks.any { it.amount == payback.net }) score += 2
+        if (bill.categories.any { it.top in social }) score += 1
         score += if (days <= 3) 2 else if (days <= 10) 1 else 0
         return score
     }

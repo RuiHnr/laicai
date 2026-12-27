@@ -2,18 +2,25 @@ package de.laicai.core
 
 import java.security.MessageDigest
 
-data class ImportResult(val ledger: Ledger, val accountName: String, val added: Int, val alreadyKnown: Int, val paired: Int)
+data class ImportResult(
+    val ledger: Ledger, val accountName: String, val added: Int, val alreadyKnown: Int, val paired: Int,
+    /** How many merges your rules made. */
+    val merged: Int = 0,
+)
 
 object Importer {
+    /** Starts the ids of rows from the direct connection, whose ids differ from those in PayPal's files. */
+    const val ONLINE_ID = "online:"
+
     /**
      * Adds a statement to the ledger. Overlapping imports are safe: a row is only added when the
      * statement holds more rows of that kind than the ledger already does, so two identical
      * coffees on one day both survive while a second import of the same file adds nothing.
      */
     fun import(ledger: Ledger, statement: Statement): ImportResult {
-        val accountId = "${statement.kind.name}:${statement.accountKey}"
+        val accountId = accountId(ledger, statement.kind, statement.accountKey)
         val old = ledger.accounts.find { it.id == accountId }
-        var account = old ?: Account(accountId, statement.accountName, statement.kind, statement.accountKey.takeIf { statement.kind == AccountKind.DKB_GIRO })
+        var account = old ?: Account(accountId, statement.accountName, statement.kind, statement.accountKey.takeIf { statement.kind == AccountKind.DKB_GIRO || statement.kind == AccountKind.SPARKASSE_GIRO })
         val isNewer = account.balanceDate == null || (statement.balanceDate != null && statement.balanceDate >= account.balanceDate)
         if (statement.balance != null && isNewer) {
             account = account.copy(balance = statement.balance, balanceDate = statement.balanceDate)
@@ -23,6 +30,11 @@ object Importer {
         val knownIds = existing.mapNotNullTo(HashSet()) { it.externalId }
         val (withId, withoutId) = statement.rows.partition { it.externalId != null }
         val fresh = withId.distinctBy { it.externalId }.filter { it.externalId !in knownIds }.toMutableList()
+
+        val twins = twins(fresh, existing.filter { t -> t.externalId != null && withId.none { it.externalId == t.externalId } })
+        fresh -= twins.keys
+        // A file knows more than the direct connection, such as which payment a top-up belongs to.
+        val better = twins.entries.filter { !it.key.isOnline }.associate { it.value.id to it.key }
 
         val unmatched = existing.filter { it.externalId == null }.toMutableList()
         val rest = withoutId.filterNot { row ->
@@ -51,14 +63,52 @@ object Importer {
             Tx(id, accountId, r.date, r.amount, r.name, r.purpose, r.iban, r.externalId, r.relatedId, r.role)
         }
 
-        val merged = ledger.copy(
+        val known = ledger.copy(
             accounts = if (old == null) ledger.accounts + account else ledger.accounts.map { if (it.id == accountId) account else it },
-            txs = (ledger.txs + added).sortedByDescending { it.date },
+            txs = (ledger.txs.map { t -> better[t.id]?.let { t.copy(externalId = it.externalId, relatedId = it.relatedId) } ?: t } + added).sortedByDescending { it.date },
         )
-        val paired = Pairing.run(merged)
+        // An older version may have stored a PayPal row as income that this one knows better.
+        val internal = withId.filter { it.role == TxRole.INTERNAL }.map { it.externalId }.toSet()
+        val outdated = existing.filter { it.role == TxRole.NORMAL && it.externalId != null && it.externalId in internal }.map { it.id }.toSet()
+        val paired = Pairing.run(Repair.markInternal(known, outdated))
+        // After pairing, so that a payment seen at both the bank and PayPal is merged once.
+        val (ruled, merged) = MergeRules.applyAll(paired)
         return ImportResult(
-            paired, account.name, added.size, statement.rows.size - added.size, paired.pairs.size - ledger.pairs.size,
+            ruled, ruled.accounts.nameOf(account), added.size, statement.rows.size - added.size, ruled.pairs.size - ledger.pairs.size, merged,
         )
+    }
+
+    private val Statement.Row.isOnline get() = externalId.orEmpty().startsWith(ONLINE_ID)
+    private val Tx.isOnline get() = externalId.orEmpty().startsWith(ONLINE_ID)
+
+    /**
+     * The same payment can come from a file and from the direct connection, with different ids and texts.
+     * Finds the known transaction for each such row. Each one is used once, and the most alike go first.
+     */
+    private fun twins(rows: List<Statement.Row>, known: List<Tx>): Map<Statement.Row, Tx> {
+        val possible = rows.flatMap { r ->
+            known.filter { it.isOnline != r.isOnline && it.amount == r.amount && it.role == r.role }.mapNotNull { t ->
+                val days = kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(t.date, r.date))
+                val alike = overlap(t.name, r.name)
+                // Around midnight the two can disagree about the day, but then the name has to fit.
+                if (days == 0L || (days == 1L && alike > 0)) Triple(r, t, alike * 2 - days) else null
+            }
+        }
+        val used = HashSet<String>()
+        val found = LinkedHashMap<Statement.Row, Tx>()
+        for ((r, t, _) in possible.sortedByDescending { it.third }) if (r !in found && used.add(t.id)) found[r] = t
+        return found
+    }
+
+    /** Files and the direct connection write card numbers differently, so the last digits decide. */
+    fun accountId(ledger: Ledger, kind: AccountKind, key: String): String {
+        val exact = "${kind.name}:$key"
+        if (kind != AccountKind.DKB_CARD || ledger.accounts.any { it.id == exact }) return exact
+        val digits = Account(exact, "", kind).lastDigits
+        val cards = ledger.accounts.filter { it.kind == AccountKind.DKB_CARD }
+        val same = cards.find { digits.isNotEmpty() && it.lastDigits == digits }
+            ?: cards.singleOrNull()?.takeIf { digits.isEmpty() || it.lastDigits.isEmpty() }
+        return same?.id ?: exact
     }
 
     private fun overlap(a: String, b: String): Int {

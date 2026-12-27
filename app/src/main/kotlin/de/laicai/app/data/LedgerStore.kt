@@ -51,18 +51,16 @@ class LedgerStore(context: Context) {
     private val file = AtomicFile(base)
 
     /** Returns null when nothing was saved yet, and throws when a saved ledger can't be read. */
-    @Synchronized
-    fun load(): Ledger? {
+    fun load(): Ledger? = synchronized(LOCK) {
         val bytes = try {
             file.readFully()
         } catch (_: java.io.FileNotFoundException) {
-            return null
+            return@synchronized null
         }
-        return LedgerJson.decode(KeystoreCrypto.decrypt(ALIAS, bytes))
+        LedgerJson.decode(KeystoreCrypto.decrypt(ALIAS, bytes))
     }
 
-    @Synchronized
-    fun save(ledger: Ledger) {
+    fun save(ledger: Ledger) = synchronized(LOCK) {
         val bytes = KeystoreCrypto.encrypt(ALIAS, LedgerJson.encode(ledger))
         val out = file.startWrite()
         try {
@@ -75,12 +73,14 @@ class LedgerStore(context: Context) {
     }
 
     /** Moves a ledger that can't be read out of the way instead of deleting it. */
-    @Synchronized
-    fun setAsideUnreadable() {
+    fun setAsideUnreadable(): Unit = synchronized(LOCK) {
         if (base.exists()) base.renameTo(File(base.parentFile, "ledger-unreadable-${System.currentTimeMillis()}.bin"))
     }
 
     private companion object {
         const val ALIAS = "laicai-ledger"
+
+        /** Shared by every store: the app and the widgets each have one, and reading during a save would discard the new file. */
+        val LOCK = Any()
     }
 }

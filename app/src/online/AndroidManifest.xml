@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application android:usesCleartextTraffic="false">
+        <!-- One window only, so that coming back from the bank lands in the open app. -->
+        <activity android:name=".MainActivity" android:launchMode="singleTask">
+            <!-- Where Enable Banking sends you after an approval. The first address can never exist on the
+                 internet, so nobody else ever receives the code in it. The second is reserved for examples. -->
+            <intent-filter android:label="Laicai">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="laicai.invalid" />
+                <data android:host="example.com" />
+                <data android:path="/laicai" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
