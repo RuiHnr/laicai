@@ -65,8 +65,10 @@ android {
 
     buildTypes {
         release {
-            // hbci4j loads classes by name, and the size doesn't matter for an app installed by hand.
-            isMinifyEnabled = false
+            // Leaves out unused code and pictures. What is looked up by name is kept in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

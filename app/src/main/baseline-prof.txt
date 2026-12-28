@@ -1,0 +1,2 @@
+Lde/laicai/**;
+HSPLde/laicai/**;->**(**)**
