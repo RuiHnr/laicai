@@ -241,18 +241,18 @@ private fun CategoryRuleEditor(shown: Shown, state: MutableState<CategoryRule>, 
 /** A transaction the rule sorts, with the category it would have otherwise. */
 @Composable
 private fun SortedRow(s: CategoryRules.Sorted, before: String, on: Boolean, onToggle: () -> Unit) =
-    CheckRow(on, onToggle, s.entry.net) {
+    CheckRow(on, onToggle, s.entry.net, s.entry.tx.foreign?.takeIf { s.entry.needsEuros }?.let { Money.format(it, sign = true) }) {
         Text(s.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text("${s.entry.tx.date.inRow()}, ${if (on) "instead of" else "stays in"} $before", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
 /** Something a rule would change, with a check mark to leave it out. */
 @Composable
-private fun CheckRow(on: Boolean, onToggle: () -> Unit, net: Long, text: @Composable ColumnScope.() -> Unit) =
+private fun CheckRow(on: Boolean, onToggle: () -> Unit, net: Long, foreign: String? = null, text: @Composable ColumnScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onToggle).padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(on, { onToggle() })
         Column(Modifier.weight(1f), content = text)
-        Amount(net, Modifier.padding(start = 10.dp), sign = true, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+        Text(foreign ?: Money.format(net, sign = true), Modifier.padding(start = 10.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
     }
 
 /** Builds or changes a rule that merges. Nothing happens until it is saved. */

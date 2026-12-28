@@ -56,7 +56,7 @@ object CategoryRules {
     /** The highest rule that fits [tx], whatever you chose for it by hand. */
     internal fun fitting(ledger: Ledger, tx: Tx, income: Boolean): CategoryRule? {
         // A bill that brought in more than it cost says nothing about where money comes from.
-        if (ledger.categoryRules.isEmpty() || (income && tx.amount <= 0)) return null
+        if (ledger.categoryRules.isEmpty() || (income && tx.direction <= 0)) return null
         return ledger.categoryRules.find { it.category?.isIncome == income && tx.id !in it.skip && it.where.match(ledger, tx) }
     }
 
@@ -66,7 +66,7 @@ object CategoryRules {
     /** Whether a choice for the whole shop decided this entry's category. */
     internal fun isByShop(ledger: Ledger, e: Entry): Boolean {
         val income = e.kind == EntryKind.INCOME
-        if (e.kind == EntryKind.TRANSFER || (income && e.tx.amount <= 0) || isByHand(ledger, e)) return false
+        if (e.kind == EntryKind.TRANSFER || (income && e.tx.direction <= 0) || isByHand(ledger, e)) return false
         return (if (income) ledger.merchantIncome else ledger.merchantCategory).containsKey(Merchants.key(e.tx)) && fitting(ledger, e.tx, income) == null
     }
 
@@ -76,7 +76,7 @@ object CategoryRules {
     fun count(view: Overview, rule: CategoryRule): Int = view.visible.count { fits(view.ledger, rule, it) }
 
     private fun fits(ledger: Ledger, rule: CategoryRule, e: Entry): Boolean {
-        val right = when (rule.category?.isIncome) { null -> true; true -> e.kind == EntryKind.INCOME && e.tx.amount > 0; false -> e.kind == EntryKind.SPENDING }
+        val right = when (rule.category?.isIncome) { null -> true; true -> e.kind == EntryKind.INCOME && e.tx.direction > 0; false -> e.kind == EntryKind.SPENDING }
         return right && rule.where.match(ledger, e.tx)
     }
 

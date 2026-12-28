@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import de.laicai.connect.ConnectException.Reason
 import de.laicai.core.AccountKind
+import de.laicai.core.EuroSource
+import de.laicai.core.Foreign
 import de.laicai.core.Importer
 import de.laicai.core.Ledger
 import de.laicai.core.Overview
@@ -200,6 +202,24 @@ class ConnectTest {
         val ledger = bank.add(read(payPal))
         assertEquals(1, ledger.pairs.size)
         assertEquals(-1599L, Overview(ledger).visible.sumOf { it.net })
+    }
+
+    @Test fun payPalKeepsPaymentsInOtherCurrencies() {
+        val rate = { currency: String, amount: String -> ""","exchange_rate":{"unit_currency":"USD","exchange_rate":"0.93","instructed_amount":{"currency":"$currency","amount":"$amount"}}}""" }
+        val plain = tx("2026-12-21", "20.00", "DBIT", "Indie Games", "Zahlung", "e1", currency = "USD")
+        serve(
+            plain,
+            tx("2026-12-21", "20.00", "CRDT", null, "Allgemeine Währungsumrechnung", "e2", currency = "USD"),
+            tx("2026-12-22", "10.00", "DBIT", "Big Shop", "Zahlung", "e3", currency = "USD").trimEnd().removeSuffix("}") + rate("EUR", "9.30"),
+            tx("2026-12-23", "9.30", "DBIT", "Other Shop", "Zahlung", "e4").trimEnd().removeSuffix("}") + rate("USD", "10.00"),
+        )
+        val s = read(payPal)
+        assertEquals(listOf(0L, -930L, -930L), s.rows.map { it.amount })
+        assertEquals(listOf(Foreign("USD", -2000), Foreign("USD", -1000, EuroSource.PAYPAL), Foreign("USD", -1000, EuroSource.PAYPAL)), s.rows.map { it.foreign })
+        assertEquals(0, s.foreignSkipped)
+        val once = Ledger().add(s)
+        assertEquals(3, once.txs.size)
+        assertEquals(once, once.add(read(payPal)))
     }
 
     @Test fun paymentsWithoutAReferenceStayTheSame() {

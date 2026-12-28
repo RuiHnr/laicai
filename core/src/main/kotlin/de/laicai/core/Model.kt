@@ -44,6 +44,21 @@ enum class TxRole {
     INTERNAL,
 }
 
+/** Where the euros of a payment in another currency come from. */
+@Serializable
+enum class EuroSource { PAYPAL, BANK, YOU }
+
+/** What a payment was in its own currency. [amount] is in hundredths and signed like [Tx.amount], whatever the currency. */
+@Serializable
+data class Foreign(
+    val currency: String,
+    val amount: Long,
+    /** Null as long as nobody knows the amount in euros. */
+    val source: EuroSource? = null,
+) {
+    fun isSameMoney(other: Foreign?) = other != null && currency == other.currency && amount == other.amount
+}
+
 /** One line of a bank statement. Amounts are in euro cents, negative when money leaves the account. */
 @Serializable
 data class Tx(
@@ -59,7 +74,15 @@ data class Tx(
     /** PayPal's link from a funding row to the purchase it paid for. */
     val relatedId: String? = null,
     val role: TxRole = TxRole.NORMAL,
+    /** Set when it was paid in another currency; see [needsEuros]. */
+    val foreign: Foreign? = null,
 ) {
+    /** Its [amount] is 0 until the euros are known, so it counts nowhere; see [OtherCurrencies]. */
+    val needsEuros: Boolean get() = foreign != null && foreign.source == null
+
+    /** Below 0 for money spent and above for money received, also without euros. Only the sign means anything. */
+    val direction: Long get() = if (needsEuros) foreign!!.amount else amount
+
     @Transient private var read: TxText? = null
     internal val text: TxText get() = read ?: TxText.of(this).also { read = it }
 }

@@ -6,6 +6,8 @@ data class ImportResult(
     val ledger: Ledger, val accountName: String, val added: Int, val paired: Int,
     /** How many merges your rules made. */
     val merged: Int = 0,
+    /** How many of the added ones still need their amount in euros. */
+    val withoutEuros: Int = 0,
 )
 
 object Importer {
@@ -33,6 +35,9 @@ object Importer {
 
         val twins = twins(fresh, existing.filter { t -> t.externalId != null && withId.none { it.externalId == t.externalId } })
         fresh -= twins.keys
+        // What a later statement knows about rows from an earlier one, such as the euros of a payment in dollars.
+        val news = withId.filter { it.foreign != null }.associateBy { it.externalId }
+        val learned = existing.mapNotNull { t -> news[t.externalId]?.let { t.id to it } }.toMap() + twins.entries.associate { it.value.id to it.key }
         // A file knows more than the direct connection, such as which payment a top-up belongs to.
         val better = twins.entries.filter { !it.key.isOnline }.associate { it.value.id to it.key }
 
@@ -61,12 +66,12 @@ object Importer {
             do {
                 id = hash("$accountId|${r.date}|${r.amount}|${r.name}|${r.purpose}|${r.externalId}|${n++}")
             } while (!usedIds.add(id))
-            Tx(id, accountId, r.date, r.amount, r.name, r.purpose, r.iban, r.externalId, r.relatedId, r.role)
+            Tx(id, accountId, r.date, r.amount, r.name, r.purpose, r.iban, r.externalId, r.relatedId, r.role, r.foreign)
         }
 
         val known = ledger.copy(
             accounts = if (old == null) ledger.accounts + account else ledger.accounts.map { if (it.id == accountId) account else it },
-            txs = (ledger.txs.map { t -> better[t.id]?.let { t.copy(externalId = it.externalId, relatedId = it.relatedId) } ?: t } + added).sortedByDescending { it.date },
+            txs = (ledger.txs.map { t -> (better[t.id]?.let { t.copy(externalId = it.externalId, relatedId = it.relatedId) } ?: t).learn(learned[t.id]) } + added).sortedByDescending { it.date },
         )
         // An older version may have stored a PayPal row as income that this one knows better.
         val internal = withId.filter { it.role == TxRole.INTERNAL }.map { it.externalId }.toSet()
@@ -76,7 +81,16 @@ object Importer {
         val (ruled, merged) = MergeRules.applyAll(paired)
         return ImportResult(
             ruled, ruled.accounts.nameOf(account), added.size, ruled.pairs.size - ledger.pairs.size, merged,
+            added.count { ruled.txById[it.id]?.needsEuros == true },
         )
+    }
+
+    /** Never changes euros that are known already, also not the ones you entered. */
+    private fun Tx.learn(row: Statement.Row?): Tx = when {
+        row?.foreign == null -> this
+        needsEuros && !row.needsEuros -> copy(amount = row.amount, foreign = row.foreign)
+        foreign == null && amount != 0L -> copy(foreign = row.foreign.copy(source = EuroSource.PAYPAL))
+        else -> this
     }
 
     private val Statement.Row.isOnline get() = externalId.orEmpty().startsWith(ONLINE_ID)
@@ -87,10 +101,12 @@ object Importer {
      * Finds the known transaction for each such row. Each one is used once, and the most alike go first.
      */
     private fun twins(rows: List<Statement.Row>, known: List<Tx>): Map<Statement.Row, Tx> {
-        val byAmount = known.groupBy { it.amount }
+        val byAmount = known.filterNot { it.needsEuros }.groupBy { it.amount }
+        val foreign = known.filter { it.foreign != null }
         val possible = rows.flatMap { r ->
             val words by lazy { Merchants.words(r.name).toSet() }
-            byAmount[r.amount].orEmpty().filter { it.isOnline != r.isOnline && it.role == r.role }.mapNotNull { t ->
+            val same = (if (r.needsEuros) emptyList() else byAmount[r.amount].orEmpty()) + foreign.filter { it.foreign!!.isSameMoney(r.foreign) }
+            same.distinct().filter { it.isOnline != r.isOnline && it.role == r.role }.mapNotNull { t ->
                 val days = kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(t.date, r.date))
                 val alike = words.count { it in t.text.bankWords }
                 // Around midnight the two can disagree about the day, but then the name has to fit.

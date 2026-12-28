@@ -25,6 +25,8 @@ data class OnlineData(
         /** Banks count every try, so failed ones are remembered too. */
         val triedAt: Long = 0,
         val ended: Boolean = false,
+        /** False until PayPal was read from the start once by a version that keeps payments in other currencies. */
+        val currenciesRead: Boolean = false,
     )
 
     /** An approval that was started and hasn't come back yet. [state] proves that an answer belongs to it. */

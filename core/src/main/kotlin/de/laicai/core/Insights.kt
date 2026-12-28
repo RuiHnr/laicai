@@ -38,7 +38,7 @@ data class Pace(
 class Insights(private val overview: Overview, val month: YearMonth, private val accounts: Set<String> = emptySet(), private val today: LocalDate = LocalDate.now()) {
     private val byMonth: Map<YearMonth, List<Entry>> = if (accounts.isEmpty()) overview.byMonth else overview.visible.mapNotNull { it.within(accounts) }.groupBy { it.month }
     private val spending = byMonth.mapValues { (_, e) -> e.filter { it.kind == EntryKind.SPENDING } }
-    private val daily = spending.mapValues { (_, e) -> e.filterNot { it.fixed } }
+    private val daily = spending.mapValues { (_, e) -> e.filterNot { it.fixed || it.needsEuros } }
     private val current = month == YearMonth.from(today)
 
     /** Months are compared up to this day, so that a month that has only begun doesn't look cheap. */

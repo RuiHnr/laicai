@@ -98,7 +98,7 @@ object Categorizer {
     internal fun read(tx: Tx, shop: ShopText): Category {
         val purpose = padded(tx.purpose)
         // Money from a shop you'd know from its name is a refund.
-        if (tx.amount > 0) return incomeRules.find(purpose) ?: shop.income ?: if (shop.spending != null) Category.MONEY_BACK else Category.OTHER_INCOME
+        if (tx.direction > 0) return incomeRules.find(purpose) ?: shop.income ?: if (shop.spending != null) Category.MONEY_BACK else Category.OTHER_INCOME
         val main = shop.spending ?: rules.find(purpose) ?: return Category.OTHER
         val isPart = { c: Category -> c.parent == main }
         return subRules.find(padded(shop.name), isPart) ?: subRules.find(purpose, isPart) ?: main

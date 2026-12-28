@@ -2,6 +2,8 @@ package de.laicai.connect
 
 import de.laicai.core.AccountKind
 import de.laicai.core.plainName
+import de.laicai.core.EuroSource
+import de.laicai.core.Foreign
 import de.laicai.core.Importer
 import de.laicai.core.PayPalRows
 import de.laicai.core.Statement
@@ -63,23 +65,39 @@ internal object OnlineRows {
             val date = sequenceOf("booking_date", "transaction_date", "value_date").firstNotNullOfOrNull { date(r.text(it)) }
             val amount = cents(money?.text("amount"))?.let { signed(it, r.text("credit_debit_indicator")) }
             if (date == null || amount == null) { bad++; return@mapNotNull null }
-            if ((money?.text("currency") ?: "EUR") != "EUR") { foreign++; return@mapNotNull null }
+            val currency = money?.text("currency") ?: "EUR"
+            // Only PayPal books in several currencies.
+            if (currency != "EUR" && !payPal) { foreign++; return@mapNotNull null }
             val party = if (amount < 0) "creditor" else "debtor"
             val type = r.obj("bank_transaction_code")?.text("description").orEmpty()
             val name = r.obj(party)?.text("name")?.trim().orEmpty()
             val purpose = r.list("remittance_information").mapNotNull { it.plain?.trim()?.ifEmpty { null } }.joinToString(" ")
                 .ifEmpty { r.text("note").orEmpty() }
-            val content = "$date|$amount|$name|$purpose"
+            val role = if (payPal) PayPalRows.role(listOf(type, purpose).joinToString(" "), name, amount) else TxRole.NORMAL
+            val inEuros = currency == "EUR"
+            // The other side of a currency conversion and moves between own accounts count nowhere.
+            if (!inEuros && (role == TxRole.INTERNAL || PayPalRows.isConversion("$type $purpose $name"))) return@mapNotNull null
+            val instructed = r.obj("exchange_rate")?.obj("instructed_amount")
+            val other = if (payPal) cents(instructed?.text("amount"))?.takeIf { it != 0L }?.let { signed(it, if (amount < 0) "DBIT" else "CRDT") } else null
+            val otherCurrency = instructed?.text("currency")
+            // Euros are only taken from what PayPal itself says, never worked out from a rate.
+            val euros = if (inEuros) amount else other?.takeIf { otherCurrency == "EUR" }
+            val content = "$date|$amount|$name|$purpose" + if (inEuros) "" else "|$currency"
             val id = r.text("entry_reference")?.ifBlank { null } ?: "$content|${sameSoFar.merge(content, 1, Int::plus)}"
             Statement.Row(
                 date = date,
-                amount = amount,
+                amount = euros ?: 0,
                 name = name.ifEmpty { type }.ifEmpty { purpose },
                 purpose = purpose.ifEmpty { type },
                 iban = r.obj("${party}_account")?.text("iban"),
                 // DKB's files have no ids, so its rows are recognized by day and amount, whichever way they come.
                 externalId = if (payPal) Importer.ONLINE_ID + id else null,
-                role = if (payPal) PayPalRows.role(listOf(type, purpose).joinToString(" "), name, amount) else TxRole.NORMAL,
+                role = role,
+                foreign = when {
+                    !inEuros -> Foreign(currency, amount, EuroSource.PAYPAL.takeIf { euros != null })
+                    other != null && otherCurrency != null && otherCurrency != "EUR" -> Foreign(otherCurrency, other, EuroSource.PAYPAL)
+                    else -> null
+                },
             )
         }
         val balance = bookedBalances.firstNotNullOfOrNull { type ->

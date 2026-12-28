@@ -137,14 +137,16 @@ class Online(
             }
             c = c.copy(triedAt = started)
             keep(c)
-            val readBefore = c.readAt
+            val before = c
             try {
                 val service = service(now)
                 for (account in c.accounts) {
-                    val since = since(c.readAt[account.key], newest(account))
+                    // Older versions left out payments in other currencies, so PayPal is read from the start once more.
+                    val since = if (provider == Provider.PAYPAL && !c.currenciesRead) null else since(c.readAt[account.key], newest(account))
                     statements += away { service.statement(account, since ?: LocalDate.now().minusYears(1), asMuchAsPossible = since == null) }
                     c = c.copy(readAt = c.readAt + (account.key to started))
                 }
+                c = c.copy(currenciesRead = true)
             } catch (e: ConnectException) {
                 if (e.reason == Reason.APPROVAL_ENDED) c = c.copy(ended = true)
                 // Being offline when opening the app is normal and shouldn't use up the next try.
@@ -152,7 +154,7 @@ class Online(
                 if (!quiet || c.ended) problems += "${provider.label}: ${e.message}" + if (c.ended) " Renew it in the settings." else ""
             }
             // The ledger comes first: if saving the time fails, the same rows are simply read again.
-            if (statements.isNotEmpty() && !add(statements.toList(), quiet)) c = c.copy(readAt = readBefore)
+            if (statements.isNotEmpty() && !add(statements.toList(), quiet)) c = c.copy(readAt = before.readAt, currenciesRead = before.currenciesRead)
             statements.clear()
             keep(c)
         }

@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,6 +112,27 @@ class OnlineTest {
         online.connect(provider).join()
         assertEquals("https://bank.example/approve", online.pages.first())
         online.comeBack("https://laicai.invalid/laicai?state=${storage.data!!.pending!!.state}&code=$code").join()
+    }
+
+    @Test fun anUpdatedAppReadsPayPalFromTheStartOnce() {
+        setUp()
+        approve(Provider.DKB, "D1")
+        approve(Provider.PAYPAL, "PP")
+        // As an older version saved it, which left out payments in dollars.
+        val old = Json.encodeToString(OnlineData.serializer(), storage.data!!.copy(connections = storage.data!!.connections.map { it.copy(currenciesRead = false) }))
+        assertFalse("currenciesRead" in old)
+        storage.data = Json.decodeFromString(OnlineData.serializer(), old)
+        online.also { asked.clear() }
+        val again = Online(storage, CoroutineScope(SupervisorJob() + Dispatchers.Default), { all, _ -> ledger = all.fold(ledger) { l, s -> Importer.import(l, s).ledger }; true },
+            { a -> ledger.txs.filter { it.accountId == Importer.accountId(ledger, a.kind, a.key) }.maxOfOrNull { it.date } }, { said += it },
+            { EnableBanking(AccessKey(it.appId, it.pem), "http://127.0.0.1:${server.address.port}") })
+        now { again.refresh().join() }
+        assertEquals(1, asked.count { "strategy=longest" in it && "/p1/" in it })
+        assertEquals(0, asked.count { "strategy=longest" in it && "/u1/" in it })
+        assertEquals(2, ledger.txs.size)
+        asked.clear()
+        now { again.refresh().join() }
+        assertEquals(0, asked.count { "strategy" in it })
     }
 
     @Test fun connectsBothAndReadsThem() {

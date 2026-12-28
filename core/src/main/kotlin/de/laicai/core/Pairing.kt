@@ -41,6 +41,12 @@ object Pairing {
             }
         }
 
+        for ((b, p) in OtherCurrencies.sure(result, bank.filter(::open), payPal.filter { it.id !in taken })) {
+            result = OtherCurrencies.link(result, b, p) ?: continue
+            taken += b.id
+            taken += p.id
+        }
+
         // Rows that name the same shop go first, so an equal amount elsewhere can't take their place.
         val collected = bank.filter { it.text.isPayPal && abs(it.amount) in payPalBySize }.sortedBy { it.date }
         for (sameShopOnly in listOf(true, false)) for (b in collected) {
@@ -88,7 +94,7 @@ object Pairing {
 
     fun unpair(ledger: Ledger, txId: String): Ledger {
         val pair = ledger.pairs.find { it.bankId == txId || it.otherId == txId } ?: return ledger
-        return ledger.copy(pairs = ledger.pairs - pair, noAutoPair = ledger.noAutoPair + pair.bankId)
+        return OtherCurrencies.forgetBank(ledger.copy(pairs = ledger.pairs - pair, noAutoPair = ledger.noAutoPair + pair.bankId), pair.otherId)
     }
 
     private fun purchaseOf(tx: Tx, byExternalId: Map<String?, Tx>): Tx? =
@@ -97,7 +103,7 @@ object Pairing {
     private val payPalsOwnName = setOf("paypal", "europe")
 
     /** Card statements run words together and cut long names short, as in "PAYPAL *KFCBERLI". */
-    private fun sameShop(bank: Tx, purchase: Tx?): Boolean {
+    internal fun sameShop(bank: Tx, purchase: Tx?): Boolean {
         if (purchase == null) return false
         val name = Merchants.nameWords(purchase.name).filter { it !in payPalsOwnName }
         val shop = name.filter { it.length > 2 } + name.joinToString("")
@@ -110,7 +116,7 @@ object Pairing {
      * Pairing hides the bank row, so merges and corrections already attached to it move to the
      * PayPal purchase. Returns null when there is nowhere to move merges to.
      */
-    private fun moveDetails(ledger: Ledger, bank: Tx, purchase: Tx?): Ledger? {
+    internal fun moveDetails(ledger: Ledger, bank: Tx, purchase: Tx?): Ledger? {
         val group = ledger.groups.find { bank.id in it.txIds }
         val merges = group != null || ledger.allocations.any { it.billId == bank.id || it.paybackId == bank.id }
         if (purchase == null || purchase.amount != bank.amount) return if (merges) null else ledger

@@ -55,7 +55,7 @@ fun Overview.monthFacts(period: Period, accounts: Set<String> = emptySet(), toda
         perDay = if (single) summary.spent / days else null,
         perMonth = if (single) null else Insights(this, month, accounts, today).average(period),
         daysLeft = if (running && single) month.lengthOfMonth() - today.dayOfMonth + 1 else null,
-        largest = rows.sortedBy(filter::amount).take(LARGEST),
+        largest = rows.filterNot { it.needsEuros }.sortedBy(filter::amount).take(LARGEST),
     )
 }
 
@@ -72,17 +72,19 @@ fun Overview.categoryFacts(category: Category, period: Period, accounts: Set<Str
     val earlier = all.filter { it.month >= start && it.month < month }
     return CategoryFacts(
         amount = sum(rows, filter),
-        count = rows.size,
+        // One without euros would make the average look cheap.
+        count = rows.count { !it.needsEuros },
         before = before(period, filter, today),
         soFar = YearMonth.from(today) in period,
         usual = if (months > 0 && period.span == Span.MONTH) (sum(earlier, filter) / months).takeIf { it > 0 } else null,
-        largest = rows.map { it to filter.amount(it) }.sortedByDescending { kotlin.math.abs(it.second) }.take(LARGEST),
+        largest = rows.filterNot { it.needsEuros }.map { it to filter.amount(it) }.sortedByDescending { kotlin.math.abs(it.second) }.take(LARGEST),
     )
 }
 
 /** Null when it is the only one, because then there is nothing to say. */
 fun Overview.merchantFacts(entry: Entry): MerchantFacts? {
-    val rows = sameMerchant(entry)
+    // One without euros would make the average look cheap.
+    val rows = sameMerchant(entry).filterNot { it.needsEuros }
     if (rows.size < 2 || entry.kind == EntryKind.TRANSFER) return null
     val total = rows.sumOf { kotlin.math.abs(it.net) }
     return MerchantFacts(rows.size, total, total / rows.size, rows.minOf { it.tx.date })

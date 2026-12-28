@@ -28,6 +28,8 @@ import de.laicai.core.Merchants
 import de.laicai.core.MergeRule
 import de.laicai.core.MergeRules
 import de.laicai.core.Merging
+import de.laicai.core.Money
+import de.laicai.core.OtherCurrencies
 import de.laicai.core.Overview
 import de.laicai.core.Pairing
 import de.laicai.core.Repair
@@ -200,6 +202,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun dismiss(paybackId: String) = change("Suggestion dismissed") { it.copy(dismissed = it.dismissed + paybackId) }
     fun unpair(txId: String) = change("Pair undone") { Pairing.unpair(it, txId) }
     fun setCards(cards: List<InsightCard>, done: String? = null) = change(done) { it.withCards(cards) }
+    /** What a payment in another currency was in euros, without a sign. */
+    fun setEuros(txId: String, cents: Long) = change("Now counted with ${Money.format(cents)}", felt = true) { OtherCurrencies.set(it, txId, cents) }
+    /** The same, taken from another row that shows them. */
+    fun setEurosFrom(txId: String, row: Tx) = change("Now counted with ${Money.format(kotlin.math.abs(row.amount))}", felt = true) { OtherCurrencies.takeFrom(it, txId, row.id) }
     fun setLimit(cents: Long?) = change("Limit saved") { it.copy(monthlyLimit = cents) }
 
     /** Merges what the rule finds now, except [without], and from now on every new one. */
@@ -309,7 +315,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val result = Importer.import(next, statement)
             next = result.ledger
             merged += result.merged
-            lines += describe(result.accountName, result.added, statement)
+            lines += describe(result.accountName, result.added, statement, result.withoutEuros)
         }
         if (merged > 0) lines += mergedLine(merged)
         if (next != before) set(next)
@@ -318,10 +324,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun mergedLine(count: Int) = "$count merged by your rules"
 
-    private fun describe(account: String, added: Int, s: Statement) = buildString {
+    private fun describe(account: String, added: Int, s: Statement, withoutEuros: Int) = buildString {
         append("$account: ")
         append(if (added == 0) "nothing new" else if (added == 1) "1 new transaction" else "$added new transactions")
         if (s.pendingSkipped > 0) append(", ${s.pendingSkipped} pending left out")
+        if (withoutEuros > 0) append(", $withoutEuros without an amount in €")
         if (s.foreignSkipped > 0) append(", ${s.foreignSkipped} in another currency left out")
         if (s.unreadable > 0) append(", ${s.unreadable} lines couldn't be read")
     }
@@ -389,7 +396,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             next = r.ledger
             added += r.added
             merged += r.merged
-            describe(r.accountName, r.added, s)
+            describe(r.accountName, r.added, s, r.withoutEuros)
         } + if (merged > 0) listOf(mergedLine(merged)) else emptyList()
         if (next != current) set(next)
         if (!quiet || added > 0) say(lines.joinToString("\n"), undo = current.takeIf { next != current })

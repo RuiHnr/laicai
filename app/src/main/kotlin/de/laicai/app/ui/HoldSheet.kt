@@ -244,7 +244,7 @@ private fun TotalSheet(title: String, icon: String, month: YearMonth, filter: En
 private fun TransactionSheet(id: String, shown: Shown, model: AppModel, under: String?, actions: HoldActions, leave: (() -> Unit) -> () -> Unit, onClose: () -> Unit) {
     val e = shown.overview.entry(id) ?: return
     val shop = remember(shown, id) { shown.overview.merchantFacts(e) }
-    Head(e.title, e.tx.date.long(), e.net, sign = e.kind == EntryKind.INCOME) { EntryBadge(e, 52.dp) }
+    Head(e.title, e.tx.date.long(), e.net, sign = e.kind == EntryKind.INCOME, amount = e.money()) { EntryBadge(e, 52.dp) }
     if (shop != null) Tiles {
         Fact("In total", Money.format(shop.total))
         Fact("On average", Money.format(shop.average))
@@ -300,14 +300,14 @@ private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
 private fun beforeLabel(period: Period, soFar: Boolean): String = period.previous?.let { p -> if (!soFar) p.label() else "${if (p.span == Span.MONTH) p.month.format(shortMonth) else p.label()} by now" }.orEmpty()
 
 @Composable
-private fun Head(title: String, detail: String, cents: Long, sign: Boolean = false, badge: @Composable () -> Unit) =
+private fun Head(title: String, detail: String, cents: Long, sign: Boolean = false, amount: String = Money.format(cents, sign), badge: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(20.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         badge()
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Amount(cents, sign = sign, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = if (sign) LocalLaicaiColors.current.goodText else Color.Unspecified)
+        Text(amount, maxLines = 1, softWrap = false, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = if (sign) LocalLaicaiColors.current.goodText else Color.Unspecified)
     }
 
 @Composable

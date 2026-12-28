@@ -13,6 +13,7 @@ object PayPalRows {
         RegexOption.IGNORE_CASE,
     )
     private val credit = Regex("käuferkredit|buyer credit", RegexOption.IGNORE_CASE)
+    private val conversion = Regex("währungsumrechnung|currency conversion", RegexOption.IGNORE_CASE)
     private val payPalItself = Regex("""^paypal\s*\(?\s*europe""", RegexOption.IGNORE_CASE)
 
     fun role(type: String, name: String, amount: Long): TxRole = when {
@@ -23,11 +24,14 @@ object PayPalRows {
     }
 
     /** The role a stored row should have. Rows without a name were stored with their type as the name. */
-    fun role(tx: Tx): TxRole = if (tx.role == TxRole.INTERNAL || isRepayment(tx)) TxRole.INTERNAL else role(tx.name, "", tx.amount)
+    fun role(tx: Tx): TxRole = if (tx.role == TxRole.INTERNAL || isRepayment(tx)) TxRole.INTERNAL else role(tx.name, "", tx.direction)
 
     /** Paying back "pay later" or an instalment: the purchase itself was already counted. */
-    fun isRepayment(tx: Tx) = isRepayment(tx.name, tx.amount)
+    fun isRepayment(tx: Tx) = isRepayment(tx.name, tx.direction)
     private fun isRepayment(name: String, amount: Long) = amount < 0 && payPalItself.containsMatchIn(name)
+
+    /** One side of changing money from one currency into another. */
+    fun isConversion(type: String) = conversion.containsMatchIn(type)
 
     /** PayPal lent the money for a purchase and collects it from the bank about a month later. */
     fun isCredit(tx: Tx) = tx.amount > 0 && credit.containsMatchIn(tx.name)

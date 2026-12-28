@@ -73,6 +73,8 @@ import de.laicai.core.Ledger
 import de.laicai.core.Merging
 import de.laicai.core.SplitPart
 import de.laicai.core.StatementParser
+import de.laicai.core.Foreign
+import de.laicai.core.Tx
 import de.laicai.core.titleOf
 import de.laicai.core.withCategory
 import de.laicai.core.cards
@@ -714,6 +716,45 @@ class ScreensTest {
         rule.mainClock.autoAdvance = true
         settle()
         glides(ring, months, top("Months").top)
+    }
+
+    private fun dollars(l: Ledger): Ledger {
+        val payPal = l.accounts.first { it.kind == AccountKind.PAYPAL }
+        return l.copy(txs = listOf(Tx("usd", payPal.id, LocalDate.now(), 0, "Indie Games Inc", "Zahlung", externalId = "USD1", foreign = Foreign("USD", -2000))) + l.txs)
+    }
+
+    @Test @Config(qualifiers = "w700dp-h1000dp-xhdpi") fun eurosForDollars() {
+        start(change = ::dollars)
+        val before = Overview(ledger).summary(YearMonth.now()).spent
+        shot("dollars-home")
+        rule.onNodeWithText("in euros?", substring = true).performClick()
+        settle()
+        shot("dollars-detail")
+        rule.onNodeWithText("Enter the amount in €").performScrollTo()
+        dialog({ rule.onNodeWithText("Enter the amount in €").performClick() }) {
+            rule.onNodeWithText("Save").assertIsNotEnabled()
+            rule.onNodeWithText("1 € = … $").performClick()
+            rule.mainClock.advanceTimeBy(400)
+            rule.onNode(hasSetTextAction()).performTextInput("1,0876")
+            rule.mainClock.advanceTimeBy(400)
+            shot("dollars-rate")
+            rule.onNodeWithText("Makes 18,39", substring = true).assertExists()
+            rule.onNodeWithText("Save").performClick()
+        }
+        settle()
+        assertEquals(-1839L, ledger.txs.first { it.id == "usd" }.amount)
+        assertEquals(before + 1839, Overview(ledger).summary(YearMonth.now()).spent)
+        shot("dollars-known")
+    }
+
+    @Test fun dollarsOnAPhone() {
+        start(change = ::dollars)
+        shot("dollars-phone-home")
+        rule.onNodeWithText("in euros?", substring = true).performClick()
+        settle()
+        shot("dollars-phone-detail")
+        rule.onNodeWithText("Split").assertDoesNotExist()
+        rule.onNodeWithText("Merge").assertDoesNotExist()
     }
 
     @Test fun recentCanBeHidden() {

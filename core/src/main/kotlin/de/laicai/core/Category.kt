@@ -213,7 +213,7 @@ fun Ledger.withCategory(tx: Tx, category: Category, everywhere: Boolean): Ledger
     // The two kinds are kept apart, so sorting a refund doesn't change the purchases at the same shop.
     if (category.isIncome) {
         // A bill that brought in more than it cost says nothing about others from there.
-        return if (everywhere && tx.amount > 0) copy(merchantIncome = merchantIncome + (key to category), txIncome = if (ruled) txIncome + (tx.id to category) else txIncome - tx.id) else copy(txIncome = txIncome + (tx.id to category))
+        return if (everywhere && tx.direction > 0) copy(merchantIncome = merchantIncome + (key to category), txIncome = if (ruled) txIncome + (tx.id to category) else txIncome - tx.id) else copy(txIncome = txIncome + (tx.id to category))
     }
     // A split whose parts fell into one category still decides the category until another one is chosen.
     val whole = Splitting.remove(this, tx.id)

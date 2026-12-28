@@ -27,7 +27,11 @@ data class Statement(
         val externalId: String? = null,
         val relatedId: String? = null,
         val role: TxRole = TxRole.NORMAL,
-    )
+        val foreign: Foreign? = null,
+    ) {
+        /** See [Tx.needsEuros]. */
+        val needsEuros: Boolean get() = foreign != null && foreign.source == null
+    }
 }
 
 class UnknownFormatException(message: String) : Exception(message)
@@ -126,7 +130,6 @@ object StatementParser {
     // --- PayPal ---
 
     private val memoTypes = Regex("autorisierung|authorization|einbehaltung|account hold|general hold|payment hold", RegexOption.IGNORE_CASE)
-    private val conversion = Regex("währungsumrechnung|currency conversion", RegexOption.IGNORE_CASE)
     private class PayPalRow(
         val at: LocalDateTime, val type: String, val name: String, val note: String, val currency: String,
         val amount: Long, val balance: Long?, val id: String, val related: String,
@@ -166,15 +169,19 @@ object StatementParser {
             )
         }
 
-        val conversions = parsed.filter { conversion.containsMatchIn(it.type) }
+        val conversions = parsed.filter { PayPalRows.isConversion(it.type) }
         val out = (parsed - conversions.toSet()).mapNotNull { p ->
             var cents = p.amount
+            var other: Foreign? = null
             if (p.currency != "EUR") {
                 val euro = conversions.filter {
                     it.currency == "EUR" && it.related.isNotBlank() && (it.related == p.id || it.related == p.related)
                 }
-                if (euro.isEmpty()) { foreign++; return@mapNotNull null }
+                if (p.currency.isBlank()) { foreign++; return@mapNotNull null }
+                // Without a conversion nobody knows the euros yet. Moves between own accounts count nowhere anyway.
+                if (euro.isEmpty() && PayPalRows.role(p.type, p.name, p.amount) == TxRole.INTERNAL) return@mapNotNull null
                 cents = euro.sumOf { it.amount }
+                other = Foreign(p.currency, p.amount, EuroSource.PAYPAL.takeIf { euro.isNotEmpty() })
             }
             Statement.Row(
                 date = p.at.toLocalDate(),
@@ -183,7 +190,8 @@ object StatementParser {
                 purpose = p.note.ifBlank { p.type },
                 externalId = p.id,
                 relatedId = p.related.ifBlank { null },
-                role = PayPalRows.role(p.type, p.name, cents),
+                role = PayPalRows.role(p.type, p.name, if (other?.source == null) p.amount else cents),
+                foreign = other,
             )
         }
 

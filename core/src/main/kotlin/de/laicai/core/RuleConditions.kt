@@ -36,7 +36,7 @@ data class Condition(
         Field.NAME -> compare(listOf(ledger.titleOf(tx), Merchants.cleanName(tx), tx.name), ::tidy)
         Field.PURPOSE -> compare(listOf(tx.purpose), ::tidy)
         Field.IBAN -> compare(listOf(tx.iban.orEmpty()), ::plain)
-        Field.AMOUNT -> abs(tx.amount) in (from ?: 0)..(to ?: Long.MAX_VALUE)
+        Field.AMOUNT -> !tx.needsEuros && abs(tx.amount) in (from ?: 0)..(to ?: Long.MAX_VALUE)
         Field.DAY -> {
             val day = tx.date.dayOfMonth
             val first = from ?: 1
@@ -45,7 +45,7 @@ data class Condition(
             val days = if (day == tx.date.lengthOfMonth()) day..31 else day..day
             days.any { if (first <= last) it in first..last else it >= first || it <= last }
         }
-        Field.DIRECTION -> (tx.amount < 0) == (text == SPENT)
+        Field.DIRECTION -> (tx.direction < 0) == (text == SPENT)
         Field.ACCOUNT -> tx.accountId == text
     }
 

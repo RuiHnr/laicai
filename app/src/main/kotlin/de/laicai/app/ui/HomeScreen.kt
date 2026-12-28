@@ -78,6 +78,9 @@ fun HomeScreen(
             if (freshness?.problem == true && !updating) item(key = "connection") {
                 Nudge(if (freshness.needsApproval) "key" else "refresh", freshness.text, if (freshness.needsApproval) "Tap to renew it" else "Tap to try again", if (freshness.needsApproval) onApprove else onRefresh, Modifier.animateItem(placementSpec = null))
             }
+            items(shown.overview.withoutEuros.take(2), key = { "e" + it.tx.id }) { e ->
+                Nudge("cash", "What was ${e.money().trimStart('\u2212', '+')} in euros?", "${e.title}, ${e.tx.date.inRow()}", { onOpen(e.tx.id) }, Modifier.animateItem(placementSpec = null))
+            }
             if (backupDue && shown.ledger.txs.isNotEmpty()) item(key = "backup") {
                 Nudge("database-export", "Save a backup", "Your data is only on this phone", onBackup, Modifier.animateItem(placementSpec = null), onLater)
             }

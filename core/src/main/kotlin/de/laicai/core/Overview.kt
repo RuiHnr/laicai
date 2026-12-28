@@ -8,7 +8,7 @@ enum class EntryKind {
 
     companion object {
         /** A bill counts as income once you got back more than it cost. Not for transfers. */
-        internal fun of(tx: Tx, net: Long) = if (tx.amount < 0 && net <= 0) SPENDING else INCOME
+        internal fun of(tx: Tx, net: Long) = if (tx.direction < 0 && net <= 0) SPENDING else INCOME
     }
 }
 
@@ -50,6 +50,8 @@ data class Entry(
     /** Every bank row behind this entry, for searching and filtering. */
     val txs: List<Tx> get() = if (parts.isEmpty()) listOf(tx) else parts.map { it.tx }
     val month: YearMonth get() = YearMonth.from(tx.date)
+    /** See [Tx.needsEuros]. Such a row is never merged. */
+    val needsEuros: Boolean get() = tx.needsEuros
     /** Everything a search looks through. */
     internal val searched: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
         "$title ${parts.joinToString(" ") { it.title }} $categoryName ${txs.joinToString(" ") { "${it.name} ${it.purpose}" }}".lowercase()
@@ -159,7 +161,10 @@ class Overview(val ledger: Ledger) {
     val deleted: List<Entry> = if (ledger.deleted.isEmpty()) emptyList() else all.filter { isDeleted(it) && it.partOf == null }
 
     /** The normal list: no own transfers, no rows inside a group, and no paybacks that are fully merged into bills. */
-    val visible: List<Entry> = entries.filter { it.partOf == null && it.kind != EntryKind.TRANSFER && !(it.kind == EntryKind.INCOME && it.net == 0L) }
+    val visible: List<Entry> = entries.filter { it.partOf == null && it.kind != EntryKind.TRANSFER && !(it.kind == EntryKind.INCOME && it.net == 0L && !it.needsEuros) }
+
+    /** Payments in another currency that count nowhere until you say what they were in euros. */
+    val withoutEuros: List<Entry> = visible.filter { it.needsEuros }
 
     /** Also finds deleted ones; see [isDeleted]. */
     fun entry(id: String): Entry? = entryById[id]
@@ -215,7 +220,7 @@ class Overview(val ledger: Ledger) {
     private fun category(tx: Tx, kind: EntryKind): Category {
         val key = tx.text.shop.key
         if (kind != EntryKind.INCOME) return ledger.current(ledger.txCategory[tx.id] ?: byRule(tx, false) ?: ledger.merchantCategory[key] ?: tx.text.guess)
-        return ledger.current(ledger.txIncome[tx.id] ?: byRule(tx, true) ?: ledger.merchantIncome[key]?.takeIf { tx.amount > 0 } ?: if (tx.amount > 0) tx.text.guess else Category.MONEY_BACK)
+        return ledger.current(ledger.txIncome[tx.id] ?: byRule(tx, true) ?: ledger.merchantIncome[key]?.takeIf { tx.direction > 0 } ?: if (tx.direction > 0) tx.text.guess else Category.MONEY_BACK)
     }
 
     private fun byRule(tx: Tx, income: Boolean): Category? = CategoryRules.fitting(ledger, tx, income)?.category

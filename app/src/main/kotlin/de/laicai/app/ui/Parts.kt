@@ -230,6 +230,9 @@ fun Amount(cents: Long, modifier: Modifier = Modifier, sign: Boolean = false, st
         style = style.copy(textDecoration = if (strike) TextDecoration.LineThrough else null),
     )
 
+/** What an entry came to, in its own currency while nobody knows the euros. */
+fun Entry.money(cents: Long = net): String = tx.foreign?.takeIf { needsEuros }?.let { Money.format(it, kind == EntryKind.INCOME) } ?: Money.format(cents, kind == EntryKind.INCOME)
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
@@ -322,10 +325,11 @@ fun EntryRow(entry: Entry, onClick: () -> Unit, modifier: Modifier = Modifier, a
         }
         Column(horizontalAlignment = Alignment.End) {
             val income = entry.kind == EntryKind.INCOME
-            if (amount != entry.net) Text("of ${Money.format(entry.net)}", style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, softWrap = false)
+            if (entry.needsEuros) Text("not in € yet", style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, softWrap = false)
+            else if (amount != entry.net) Text("of ${Money.format(entry.net)}", style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, softWrap = false)
             else if (entry.net != entry.gross) Amount(entry.gross, style = MaterialTheme.typography.labelSmall, color = muted, strike = true)
-            Amount(
-                amount, sign = income, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            Text(
+                entry.money(amount), maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = if (transfer) muted else if (income) LocalLaicaiColors.current.goodText else Color.Unspecified,
             )
         }

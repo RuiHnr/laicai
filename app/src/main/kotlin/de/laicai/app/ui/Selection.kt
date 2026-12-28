@@ -119,7 +119,7 @@ internal fun SelectionBar(selected: List<Entry>, shown: Shown, model: AppModel, 
             }
             val spending = selected.all { it.kind == EntryKind.SPENDING }
             // A single one goes on to choosing what it belongs to.
-            Action("Merge", "arrows-join", if (one != null) one.kind != EntryKind.TRANSFER else lead != null) { if (one != null) onMergeWith(ids[0]) else merging = true }
+            Action("Merge", "arrows-join", if (one != null) one.kind != EntryKind.TRANSFER && !one.needsEuros else lead != null) { if (one != null) onMergeWith(ids[0]) else merging = true }
             // Spending and received money have categories of their own.
             Action("Category", "tag", spending || selected.all { it.kind == EntryKind.INCOME }) { hold(Held.Several(ids)) }
             val fixed = spending && selected.all { it.fixed }

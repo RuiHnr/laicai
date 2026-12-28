@@ -99,7 +99,7 @@ fun DetailScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, 
                 else if (e.kind == EntryKind.TRANSFER) Glyph("transfer", size = 60.dp)
                 else Glyph(shown.ledger.styleOf(e.category).icon, size = 60.dp, gold = LocalContentColor.current)
                 Text(e.title, Modifier.padding(20.dp, 6.dp, 20.dp, 0.dp), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                FittingText(Money.format(e.net, e.kind == EntryKind.INCOME), back.ink(), MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center), Modifier.padding(horizontal = 20.dp))
+                FittingText(e.money(), back.ink(), MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center), Modifier.padding(horizontal = 20.dp))
                 if (e.net != e.gross) Amount(e.gross, style = MaterialTheme.typography.titleMedium, strike = true)
                 Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     EntryLogos(e, 24.dp)
@@ -123,6 +123,8 @@ fun DetailScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, 
         if (e.parts.isNotEmpty()) Panel {
             for (p in e.parts) MergedRow(p.title, { EntryBadge(p, 36.dp) }, p.gross, { onOpen(p.tx.id) }, "Take ${p.title} out", onHold = more(p.tx.id)) { model.takeOut(p.tx.id) }
         }
+
+        if (e.kind != EntryKind.TRANSFER) EurosPart(shown, e, model)
 
         // Both for a bill that still costs something and for one you got back more for.
         if (tx.amount < 0 && e.kind != EntryKind.TRANSFER) {
@@ -268,7 +270,7 @@ fun PickScreen(shown: Shown, id: String, model: AppModel, onBack: () -> Unit, on
     val options = remember(shown, id, query) {
         shown.overview.visible
             // A bill that is paid already can still take the rest of a payback, and becomes a plus.
-            .filter { it.tx.id != id && (it.net != 0L || e.tx.amount > 0) }
+            .filter { it.tx.id != id && !it.needsEuros && (it.net != 0L || e.tx.amount > 0) }
             .filter { o -> query.isBlank() || query.trim().lowercase() in "${o.title} ${o.txs.joinToString(" ") { "${it.name} ${it.purpose}" }}".lowercase() }
             .sortedBy { abs(java.time.temporal.ChronoUnit.DAYS.between(it.tx.date, e.tx.date)) }
     }
