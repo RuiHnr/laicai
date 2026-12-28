@@ -3,7 +3,7 @@ package de.laicai.core
 import java.security.MessageDigest
 
 data class ImportResult(
-    val ledger: Ledger, val accountName: String, val added: Int, val alreadyKnown: Int, val paired: Int,
+    val ledger: Ledger, val accountName: String, val added: Int, val paired: Int,
     /** How many merges your rules made. */
     val merged: Int = 0,
 )
@@ -75,7 +75,7 @@ object Importer {
         // After pairing, so that a payment seen at both the bank and PayPal is merged once.
         val (ruled, merged) = MergeRules.applyAll(paired)
         return ImportResult(
-            ruled, ruled.accounts.nameOf(account), added.size, statement.rows.size - added.size, ruled.pairs.size - ledger.pairs.size, merged,
+            ruled, ruled.accounts.nameOf(account), added.size, ruled.pairs.size - ledger.pairs.size, merged,
         )
     }
 

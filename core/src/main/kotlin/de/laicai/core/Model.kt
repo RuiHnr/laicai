@@ -131,5 +131,15 @@ data class Ledger(
     val categoryRules: List<CategoryRule> = emptyList(),
 )
 
+/** Merging and categorizing keep the same list of rows from ledger to ledger, so the last index usually still fits. */
+@Volatile private var lastIndex: Pair<List<Tx>, Map<String, Tx>> = emptyList<Tx>() to emptyMap()
+
+/** The rows by their id. */
+internal val Ledger.txById: Map<String, Tx>
+    get() {
+        val last = lastIndex
+        return if (last.first === txs) last.second else txs.associateBy { it.id }.also { lastIndex = txs to it }
+    }
+
 /** How a shop or person is called on screen: your own name, or a tidy version of the bank's. */
 fun Ledger.titleOf(tx: Tx): String = merchantNames[tx.text.shop.key] ?: tx.text.shop.title

@@ -77,7 +77,7 @@ object MergeRules {
      * Null when it isn't merged with anything. The rule isn't in the ledger yet.
      */
     fun from(ledger: Ledger, txId: String): MergeRule? {
-        val byId = ledger.txs.associateBy { it.id }
+        val byId = ledger.txById
         val group = Merging.members(ledger, txId)
         val allocated = ledger.allocations.filter { it.billId in group }.groupBy({ it.paybackId }, { it.amount })
         val rows = (group + allocated.keys).mapNotNull(byId::get)
@@ -141,7 +141,7 @@ object MergeRules {
     fun find(ledger: Ledger, rule: MergeRule): List<RuleMatch> {
         if (rule.isCustom) return ConditionSearch(ledger, rule).find()
         if (rule.parts.size < 2) return emptyList()
-        val transfers = Transfers(ledger, ledger.txs.associateBy { it.id })
+        val transfers = Transfers(ledger)
         val rows = rule.parts.indices.map { mutableListOf<Tx>() }
         for (tx in ledger.txs) {
             if (tx.amount == 0L || tx.id in rule.skip || tx.id in ledger.deleted || tx in transfers) continue
@@ -182,7 +182,7 @@ object MergeRules {
     }
 
     private fun apply(ledger: Ledger, rule: MergeRule, matches: List<RuleMatch> = find(ledger, rule)): Ledger {
-        val byId = ledger.txs.associateBy { it.id }
+        val byId = ledger.txById
         return matches.fold(ledger) { l, match ->
             val rows = (listOf(match.leadId) + match.otherIds).map(byId::getValue)
             // With conditions, a payback can come first. A bill still leads, because paybacks are taken off bills.
@@ -233,7 +233,7 @@ object MergeRules {
     /** The leading rows of [rule] that are merged with at least one of its other parts, newest first. */
     fun merged(ledger: Ledger, rule: MergeRule): List<String> {
         if (rule.isCustom) return ConditionSearch(ledger, rule).alreadyMerged()
-        val byId = ledger.txs.associateBy { it.id }
+        val byId = ledger.txById
         val billsOf = ledger.allocations.groupBy({ it.billId }, { it.paybackId })
         fun has(id: String, part: (Int) -> Boolean) = byId[id]?.let { partFor(ledger, rule, it) }?.let(part) == true
         val inGroups = ledger.groups.map { it.txIds }

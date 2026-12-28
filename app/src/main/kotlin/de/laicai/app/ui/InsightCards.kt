@@ -83,6 +83,7 @@ import de.laicai.core.Insights
 import de.laicai.core.Money
 import de.laicai.core.MonthSummary
 import de.laicai.core.Period
+import de.laicai.core.Shop
 import de.laicai.core.Span
 import de.laicai.core.current
 import de.laicai.core.nameOf
@@ -502,21 +503,26 @@ private fun Usual(months: Int, data: CardData, go: CardLinks) {
 
 @Composable
 private fun Shops(period: Period, data: CardData, go: CardLinks) {
-    val hold = LocalHold.current
     val list = remember(data, period) { data.insights.shops(period) }
     if (list.isEmpty()) return Quiet("Nothing spent yet.")
-    for (s in list) CardRow({ EntryBadge(s.latest, 38.dp) }, s.latest.title, Money.rounded(s.spent), { go.list(EntryFilter(query = s.latest.title, accounts = data.only)) }, { hold(Held.Transaction(s.latest.tx.id)) }, "${s.times}×") {
+    for (s in list) ShopRow(s, { EntryBadge(s.latest, 38.dp) }, data, go) {
         ShareBar(s.spent.toFloat() / list.first().spent, categoryColor(s.latest.category))
     }
+}
+
+/** A shop with what was spent there. A tap lists it. */
+@Composable
+private fun ShopRow(s: Shop, badge: @Composable () -> Unit, data: CardData, go: CardLinks, below: @Composable () -> Unit) {
+    val hold = LocalHold.current
+    CardRow(badge, s.latest.title, Money.rounded(s.spent), { go.list(EntryFilter(query = s.latest.title, accounts = data.only)) }, { hold(Held.Transaction(s.latest.tx.id)) }, "${s.times}×", below = below)
 }
 
 /** One line per category: the shop that got the most of it. */
 @Composable
 private fun Favorites(period: Period, data: CardData, go: CardLinks) {
-    val hold = LocalHold.current
     val list = remember(data, period) { data.insights.favorites(period) }
     if (list.isEmpty()) return Quiet("Nothing spent yet.")
-    for ((category, s) in list) CardRow({ CategoryBadge(category, size = 38.dp, label = null) }, s.latest.title, Money.rounded(s.spent), { go.list(EntryFilter(query = s.latest.title, accounts = data.only)) }, { hold(Held.Transaction(s.latest.tx.id)) }, "${s.times}×") {
+    for ((category, s) in list) ShopRow(s, { CategoryBadge(category, size = 38.dp, label = null) }, data, go) {
         Note(categoryName(category))
     }
 }

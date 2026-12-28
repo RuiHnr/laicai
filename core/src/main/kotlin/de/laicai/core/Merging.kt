@@ -15,8 +15,8 @@ object Merging {
      * bring everything they are merged with.
      */
     fun combine(ledger: Ledger, leadId: String, otherIds: Collection<String>, name: String? = null): Ledger {
-        val byId = ledger.txs.associateBy { it.id }
-        val transfers = Transfers(ledger, byId)
+        val byId = ledger.txById
+        val transfers = Transfers(ledger)
         /** Money between your own accounts and deleted rows aren't counted, so they can't be merged into anything. */
         fun row(id: String) = byId[id]?.takeIf { it.id !in ledger.deleted && it.amount != 0L && it !in transfers }
         val lead = row(leadId) ?: return ledger
@@ -125,7 +125,7 @@ object Merging {
         }
         val marked = ledger.ownTransfers - ids
         val (back, stillPaused) = ledger.pausedAllocations.partition { touches(it) && it.billId !in marked && it.paybackId !in marked }
-        val byId = ledger.txs.associateBy { it.id }
+        val byId = ledger.txById
         return back.fold(ledger.copy(ownTransfers = marked, pausedAllocations = stillPaused)) { l, a ->
             val payback = byId[a.paybackId] ?: return@fold l
             if (a.billId !in byId) return@fold l
@@ -145,11 +145,7 @@ object Merging {
     fun unassigned(ledger: Ledger, payback: Tx): Long =
         payback.amount - ledger.allocations.filter { it.paybackId == payback.id }.sumOf { it.amount }
 
-    private fun rows(ledger: Ledger, id: String): List<Tx> {
-        val ids = members(ledger, id).toCollection(LinkedHashSet())
-        val found = ledger.txs.filter { it.id in ids }.associateBy { it.id }
-        return ids.mapNotNull(found::get)
-    }
+    private fun rows(ledger: Ledger, id: String): List<Tx> = members(ledger, id).distinct().mapNotNull(ledger.txById::get)
 
     private fun clean(name: String?) = name?.trim()?.ifEmpty { null }
 }

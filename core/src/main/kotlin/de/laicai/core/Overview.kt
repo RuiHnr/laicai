@@ -113,10 +113,10 @@ data class MonthSummary(
 }
 
 /** Tells which rows only move money between your own accounts. */
-internal class Transfers(private val ledger: Ledger, txById: Map<String, Tx>) {
+internal class Transfers(private val ledger: Ledger) {
     private val hiddenByPair = ledger.accounts.associate { it.id to it.kind }.let { kinds ->
         ledger.pairs.flatMapTo(HashSet()) { p ->
-            val other = txById[p.otherId]
+            val other = ledger.txById[p.otherId]
             if (other != null && kinds[other.accountId] != AccountKind.PAYPAL) listOf(p.bankId, p.otherId) else listOf(p.bankId)
         }
     }
@@ -126,10 +126,10 @@ internal class Transfers(private val ledger: Ledger, txById: Map<String, Tx>) {
 
 /** Read-only view with everything the screens need, computed once per ledger. */
 class Overview(val ledger: Ledger) {
-    private val txById = ledger.txs.associateBy { it.id }
+    private val txById = ledger.txById
     private val byBill = ledger.allocations.groupBy { it.billId }
     private val byPayback = ledger.allocations.groupBy { it.paybackId }
-    private val transfers = Transfers(ledger, txById)
+    private val transfers = Transfers(ledger)
     /** Thousands of rows share a few categories. */
     private val fullNames = HashMap<Category, String>()
 

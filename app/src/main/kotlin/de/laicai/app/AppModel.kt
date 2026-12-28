@@ -13,7 +13,6 @@ import de.laicai.app.data.OnlineStore
 import de.laicai.app.widget.Widgets
 import de.laicai.connect.OnlineAccount
 import de.laicai.core.Account
-import de.laicai.core.AccountKind
 import de.laicai.core.Backup
 import de.laicai.core.BackupException
 import de.laicai.core.Category
@@ -57,7 +56,6 @@ import de.laicai.core.withShopCategory
 import de.laicai.core.withStyle
 import de.laicai.core.withoutCategory
 import de.laicai.core.withoutShopCategory
-import java.security.SecureRandom
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -65,7 +63,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 

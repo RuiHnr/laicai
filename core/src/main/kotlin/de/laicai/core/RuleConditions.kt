@@ -115,7 +115,7 @@ fun List<List<Condition>>.match(ledger: Ledger, tx: Tx): Boolean = any { block -
 internal class ConditionSearch(private val ledger: Ledger, private val rule: MergeRule) {
     private val timing = rule.timing ?: Timing()
     private val wheres = rule.parts.map { it.where.orEmpty() }
-    private val byId = ledger.txs.associateBy { it.id }
+    private val byId = ledger.txById
     private val groupOf = ledger.groups.flatMap { g -> g.txIds.map { it to g.txIds } }.toMap()
     private val billsOf = ledger.allocations.groupBy({ it.paybackId }, { it.billId })
     private val paybacksOf = ledger.allocations.groupBy({ it.billId }, { it.paybackId })
@@ -151,7 +151,7 @@ internal class ConditionSearch(private val ledger: Ledger, private val rule: Mer
 
     fun find(): List<RuleMatch> {
         if (!rule.isComplete) return emptyList()
-        val transfers = Transfers(ledger, byId)
+        val transfers = Transfers(ledger)
         val rows = fits(ledger.txs.filter { it.amount != 0L && it.id !in rule.skip && it.id !in ledger.deleted && it !in transfers })
         val found = if (timing.all) timing.slices(rows.keys.toList()).mapNotNull { all(rows.filterFrom(it)) } else closest(rows)
         return found.sortedByDescending { byId.getValue(it.leadId).date }

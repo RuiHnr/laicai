@@ -48,11 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,7 +79,6 @@ import de.laicai.core.match
 import de.laicai.core.nameOf
 import de.laicai.core.names
 import de.laicai.core.search
-import de.laicai.core.titleOf
 import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -244,13 +241,18 @@ private fun CategoryRuleEditor(shown: Shown, state: MutableState<CategoryRule>, 
 /** A transaction the rule sorts, with the category it would have otherwise. */
 @Composable
 private fun SortedRow(s: CategoryRules.Sorted, before: String, on: Boolean, onToggle: () -> Unit) =
+    CheckRow(on, onToggle, s.entry.net) {
+        Text(s.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Text("${s.entry.tx.date.inRow()}, ${if (on) "instead of" else "stays in"} $before", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+/** Something a rule would change, with a check mark to leave it out. */
+@Composable
+private fun CheckRow(on: Boolean, onToggle: () -> Unit, net: Long, text: @Composable ColumnScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onToggle).padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(on, { onToggle() })
-        Column(Modifier.weight(1f)) {
-            Text(s.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text("${s.entry.tx.date.inRow()}, ${if (on) "instead of" else "stays in"} $before", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Amount(s.entry.net, Modifier.padding(start = 10.dp), sign = true, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+        Column(Modifier.weight(1f), content = text)
+        Amount(net, Modifier.padding(start = 10.dp), sign = true, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
     }
 
 /** Builds or changes a rule that merges. Nothing happens until it is saved. */
@@ -481,14 +483,10 @@ private fun MatchRow(shown: Shown, match: RuleMatch, on: Boolean, onToggle: () -
     val entries = remember(shown, match) { (listOf(match.leadId) + match.otherIds).mapNotNull(shown.overview::shownIn).distinctBy { it.tx.id }.sortedBy { it.tx.date } }
     if (entries.isEmpty()) return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onToggle).padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(on, { onToggle() })
-        Column(Modifier.weight(1f)) {
-            Text(YearMonth.from(entries.first().tx.date).label(), style = MaterialTheme.typography.bodyLarge)
-            for (e in entries.take(LINES)) Text("${e.tx.date.inRow()}: ${Money.format(e.net, sign = true)} ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = muted)
-            if (entries.size > LINES) Text("and ${entries.size - LINES} more", style = MaterialTheme.typography.bodyMedium, color = muted)
-        }
-        Amount(entries.sumOf { it.net }, Modifier.padding(start = 10.dp), sign = true, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+    CheckRow(on, onToggle, entries.sumOf { it.net }) {
+        Text(YearMonth.from(entries.first().tx.date).label(), style = MaterialTheme.typography.bodyLarge)
+        for (e in entries.take(LINES)) Text("${e.tx.date.inRow()}: ${Money.format(e.net, sign = true)} ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = muted)
+        if (entries.size > LINES) Text("and ${entries.size - LINES} more", style = MaterialTheme.typography.bodyMedium, color = muted)
     }
 }
 
