@@ -36,7 +36,7 @@ data class Pace(
  * empty. Fixed costs are left out unless it says otherwise, as in the monthly limit.
  */
 class Insights(private val overview: Overview, val month: YearMonth, private val accounts: Set<String> = emptySet(), private val today: LocalDate = LocalDate.now()) {
-    private val byMonth: Map<YearMonth, List<Entry>> = overview.visible.mapNotNull { it.within(accounts) }.groupBy { it.month }
+    private val byMonth: Map<YearMonth, List<Entry>> = if (accounts.isEmpty()) overview.byMonth else overview.visible.mapNotNull { it.within(accounts) }.groupBy { it.month }
     private val spending = byMonth.mapValues { (_, e) -> e.filter { it.kind == EntryKind.SPENDING } }
     private val daily = spending.mapValues { (_, e) -> e.filterNot { it.fixed } }
     private val current = month == YearMonth.from(today)
@@ -114,7 +114,7 @@ class Insights(private val overview: Overview, val month: YearMonth, private val
 
     /** Adds up what each purchase counts for, the most expensive shop first. */
     private fun shops(purchases: List<Pair<Entry, Long>>): List<Shop> =
-        purchases.groupBy { Overview.key(it.first.tx) }.values
+        purchases.groupBy { Merchants.key(it.first.tx) }.values
             // One shop can write its name in several ways, and you can give several the same name.
             .groupBy { all -> all.maxBy { it.first.tx.date }.first.title }.values.map { it.flatten() }
             .map { all -> Shop(all.maxBy { it.first.tx.date }.first, all.sumOf { it.second }, all.distinctBy { it.first.tx.id }.size) }
@@ -127,13 +127,13 @@ class Insights(private val overview: Overview, val month: YearMonth, private val
      * is a refund and doesn't count.
      */
     fun paidBack(period: Period = Period(month)): Pair<Long, Int> {
-        val bills = byMonth.inside(period).map { e -> val shop = Overview.key(e.tx); e.paybacks.filter { Overview.key(it.tx) != shop }.sumOf { it.amount } }.filter { it > 0 }
+        val bills = byMonth.inside(period).map { e -> val shop = Merchants.key(e.tx); e.paybacks.filter { Merchants.key(it.tx) != shop }.sumOf { it.amount } }.filter { it > 0 }
         return bills.sum() to bills.size
     }
 
     /** Payments that come every month, the largest first, with fixed costs. */
     fun regular(): List<Regular> =
-        spending.filterKeys { it <= month }.values.flatten().filter { it.net < 0 }.groupBy { Overview.key(it.tx) }.values.flatMap(::regularAt).sortedByDescending { it.amount }
+        spending.filterKeys { it <= month }.values.flatten().filter { it.net < 0 }.groupBy { Merchants.key(it.tx) }.values.flatMap(::regularAt).sortedByDescending { it.amount }
 
     /** The regular payments at one shop. There can be several, such as a phone and the internet. */
     private fun regularAt(entries: List<Entry>): List<Regular> {

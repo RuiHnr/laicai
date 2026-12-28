@@ -84,34 +84,30 @@ object StatementParser {
     }
 
     private fun dkbGiro(before: List<List<String>>, h: Header, rows: List<List<String>>): Statement {
-        val date = h.index("Buchungsdatum", "Buchungstag")
-        val status = h.index("Status")
         val payer = h.index("Zahlungspflichtige*r", "Zahlungspflichtiger")
         val payee = h.index("Zahlungsempfänger*in", "Zahlungsempfänger")
         val oldName = h.index("Auftraggeber / Begünstigter")
         val purpose = h.index("Verwendungszweck")
         val type = h.index("Umsatztyp", "Buchungstext")
         val iban = h.index("IBAN", "Kontonummer")
-        val amount = h.prefixIndex("Betrag")
-        var pending = 0
-        var bad = 0
-        val out = rows.filterNot { r -> r.all { it.isBlank() } }.mapNotNull { r ->
-            if (isPending(r.at(status))) { pending++; return@mapNotNull null }
-            val d = date(r.at(date))
-            val a = Money.parse(r.at(amount))
-            if (d == null || a == null) { bad++; return@mapNotNull null }
+        return dkb(AccountKind.DKB_GIRO, "dkb-giro", before, h, h.index("Buchungsdatum", "Buchungstag"), rows) { r, d, a ->
             val name = if (oldName != null) r.at(oldName) else if (a < 0) r.at(payee) else r.at(payer)
             Statement.Row(d, a, name.ifBlank { r.at(type) }, r.at(purpose), r.at(iban).ifBlank { null })
         }
-        val p = preamble(before)
-        return Statement(AccountKind.DKB_GIRO, p.key ?: "dkb-giro", "DKB account", out, p.balance, p.date, pending, bad)
     }
 
     private fun dkbCard(before: List<List<String>>, h: Header, rows: List<List<String>>): Statement {
-        val date = h.index("Belegdatum")
-        val status = h.index("Status")
         val name = h.index("Beschreibung")
         val foreign = h.prefixIndex("Fremdwährung")
+        return dkb(AccountKind.DKB_CARD, "dkb-card", before, h, h.index("Belegdatum"), rows) { r, d, a -> Statement.Row(d, a, r.at(name), r.at(foreign)) }
+    }
+
+    /** What both have in common. [row] gets the cells, the date and the cents of a booked row. */
+    private fun dkb(
+        kind: AccountKind, unnamed: String, before: List<List<String>>, h: Header, date: Int?, rows: List<List<String>>,
+        row: (List<String>, LocalDate, Long) -> Statement.Row,
+    ): Statement {
+        val status = h.index("Status")
         val amount = h.prefixIndex("Betrag")
         var pending = 0
         var bad = 0
@@ -119,11 +115,10 @@ object StatementParser {
             if (isPending(r.at(status))) { pending++; return@mapNotNull null }
             val d = date(r.at(date))
             val a = Money.parse(r.at(amount))
-            if (d == null || a == null) { bad++; return@mapNotNull null }
-            Statement.Row(d, a, r.at(name), r.at(foreign))
+            if (d == null || a == null) { bad++; null } else row(r, d, a)
         }
         val p = preamble(before)
-        return Statement(AccountKind.DKB_CARD, p.key ?: "dkb-card", "DKB credit card", out, p.balance, p.date, pending, bad)
+        return Statement(kind, p.key ?: unnamed, kind.plainName, out, p.balance, p.date, pending, bad)
     }
 
     private fun isPending(status: String) = status.lowercase().let { it.startsWith("vorgemerkt") || it.startsWith("nicht ausgeführt") }

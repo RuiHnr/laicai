@@ -28,8 +28,8 @@ android {
         applicationId = "de.laicai.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.15.0"
+        versionCode = 20
+        versionName = "0.15.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -65,8 +65,10 @@ android {
 
     buildTypes {
         release {
-            // hbci4j loads classes by name, and the size doesn't matter for an app installed by hand.
-            isMinifyEnabled = false
+            // Leaves out unused code and pictures. What is looked up by name is kept in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

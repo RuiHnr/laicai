@@ -16,6 +16,8 @@ object Pairing {
         val taken = ledger.pairs.flatMapTo(HashSet()) { listOf(it.bankId, it.otherId) }
         val payPal = ledger.txs.filter { kinds[it.accountId] == AccountKind.PAYPAL }
         val bank = ledger.txs.filter { kinds[it.accountId] != AccountKind.PAYPAL }
+        val payPalBySize = payPal.groupBy { abs(it.amount) }
+        val bankByAmount = bank.groupBy { it.amount }
         val byExternalId = payPal.filter { it.externalId != null }.associateBy { it.externalId }
         val funded = payPal.filter { it.role == TxRole.INTERNAL && it.amount > 0 }.mapNotNullTo(HashSet()) { it.relatedId }
 
@@ -40,9 +42,10 @@ object Pairing {
         }
 
         // Rows that name the same shop go first, so an equal amount elsewhere can't take their place.
-        for (sameShopOnly in listOf(true, false)) for (b in bank.sortedBy { it.date }) {
-            if (!open(b) || !Merchants.isPayPal(b)) continue
-            val match = payPal.mapNotNull { p -> fit(b, p)?.let { p to it } }
+        val collected = bank.filter { it.text.isPayPal && abs(it.amount) in payPalBySize }.sortedBy { it.date }
+        for (sameShopOnly in listOf(true, false)) for (b in collected) {
+            if (!open(b)) continue
+            val match = payPalBySize.getValue(abs(b.amount)).mapNotNull { p -> fit(b, p)?.let { p to it } }
                 .filter { (p, _) -> !sameShopOnly || sameShop(b, purchaseOf(p, byExternalId)) }
                 .minWithOrNull(compareBy({ it.second }, { abs(ChronoUnit.DAYS.between(it.first.date, b.date)) }))?.first ?: continue
             result = moveDetails(result, b, purchaseOf(match, byExternalId)) ?: continue
@@ -52,11 +55,11 @@ object Pairing {
         }
 
         for (out in bank.filter { it.amount < 0 }.sortedBy { it.date }) {
-            if (!open(out) || Merchants.isPayPal(out)) continue
+            if (-out.amount !in bankByAmount || !open(out) || out.text.isPayPal) continue
             val hinted = out.iban in ibans || ownAccountHint.containsMatchIn(out.name + " " + out.purpose)
             if (!hinted) continue
-            val match = bank.filter {
-                it.accountId != out.accountId && it.amount == -out.amount && open(it) &&
+            val match = bankByAmount.getValue(-out.amount).filter {
+                it.accountId != out.accountId && open(it) &&
                     ChronoUnit.DAYS.between(out.date, it.date) in -3..5
             }.minByOrNull { abs(ChronoUnit.DAYS.between(out.date, it.date)) } ?: continue
             if (result.allocations.any { it.billId == out.id || it.paybackId == match.id }) continue
@@ -98,7 +101,7 @@ object Pairing {
         if (purchase == null) return false
         val name = Merchants.nameWords(purchase.name).filter { it !in payPalsOwnName }
         val shop = name.filter { it.length > 2 } + name.joinToString("")
-        return Merchants.words(bank.name + " " + bank.purpose).any { w ->
+        return (bank.text.bankWords + bank.text.purposeWords).any { w ->
             shop.any { it == w || (minOf(it.length, w.length) >= 4 && (it.startsWith(w) || w.startsWith(it))) }
         }
     }

@@ -345,8 +345,6 @@ fun NameDialog(current: String, hint: String, onClose: () -> Unit, onSave: (Stri
     )
 }
 
-/** For a control that shows only a picture. */
-fun Modifier.named(text: String) = semantics { contentDescription = text }
 
 /** Opens the keyboard for this field as soon as it appears. */
 @Composable

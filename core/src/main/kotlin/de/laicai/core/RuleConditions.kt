@@ -33,7 +33,7 @@ data class Condition(
 
     fun matches(ledger: Ledger, tx: Tx): Boolean = when (field) {
         // The name on screen, the app's own and the one the bank sent, so what you can read always matches.
-        Field.NAME -> compare(listOf(ledger.titleOf(tx), Overview.cleanName(tx), tx.name), ::tidy)
+        Field.NAME -> compare(listOf(ledger.titleOf(tx), Merchants.cleanName(tx), tx.name), ::tidy)
         Field.PURPOSE -> compare(listOf(tx.purpose), ::tidy)
         Field.IBAN -> compare(listOf(tx.iban.orEmpty()), ::plain)
         Field.AMOUNT -> abs(tx.amount) in (from ?: 0)..(to ?: Long.MAX_VALUE)
@@ -49,8 +49,9 @@ data class Condition(
         Field.ACCOUNT -> tx.accountId == text
     }
 
+    private val wanted by lazy(LazyThreadSafetyMode.PUBLICATION) { if (field == Field.IBAN) plain(text) else tidy(text) }
+
     private fun compare(values: List<String>, clean: (String) -> String): Boolean {
-        val wanted = clean(text)
         return when (test) {
             Test.CONTAINS -> values.any { wanted in clean(it) }
             Test.IS -> values.any { wanted == clean(it) }
@@ -114,7 +115,7 @@ fun List<List<Condition>>.match(ledger: Ledger, tx: Tx): Boolean = any { block -
 internal class ConditionSearch(private val ledger: Ledger, private val rule: MergeRule) {
     private val timing = rule.timing ?: Timing()
     private val wheres = rule.parts.map { it.where.orEmpty() }
-    private val byId = ledger.txs.associateBy { it.id }
+    private val byId = ledger.txById
     private val groupOf = ledger.groups.flatMap { g -> g.txIds.map { it to g.txIds } }.toMap()
     private val billsOf = ledger.allocations.groupBy({ it.paybackId }, { it.billId })
     private val paybacksOf = ledger.allocations.groupBy({ it.billId }, { it.paybackId })
@@ -150,8 +151,8 @@ internal class ConditionSearch(private val ledger: Ledger, private val rule: Mer
 
     fun find(): List<RuleMatch> {
         if (!rule.isComplete) return emptyList()
-        val view = Overview(ledger)
-        val rows = fits(ledger.txs.filter { it.amount != 0L && it.id !in rule.skip && it.id !in ledger.deleted && !view.isTransfer(it) })
+        val transfers = Transfers(ledger)
+        val rows = fits(ledger.txs.filter { it.amount != 0L && it.id !in rule.skip && it.id !in ledger.deleted && it !in transfers })
         val found = if (timing.all) timing.slices(rows.keys.toList()).mapNotNull { all(rows.filterFrom(it)) } else closest(rows)
         return found.sortedByDescending { byId.getValue(it.leadId).date }
     }

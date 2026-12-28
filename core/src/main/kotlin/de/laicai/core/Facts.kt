@@ -90,8 +90,8 @@ fun Overview.merchantFacts(entry: Entry): MerchantFacts? {
 
 /** Everything from the same shop or person that went the same way, this one included. */
 fun Overview.sameMerchant(entry: Entry): List<Entry> {
-    val key = Overview.key(entry.tx)
-    return entries.filter { it.kind == entry.kind && Overview.key(it.tx) == key }
+    val key = Merchants.key(entry.tx)
+    return entries.filter { it.kind == entry.kind && Merchants.key(it.tx) == key }
 }
 
 /** What matched in the month or year before. While this one is running only up to the same day, or the comparison would always look good. */

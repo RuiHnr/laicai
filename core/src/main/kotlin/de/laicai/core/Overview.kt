@@ -50,6 +50,10 @@ data class Entry(
     /** Every bank row behind this entry, for searching and filtering. */
     val txs: List<Tx> get() = if (parts.isEmpty()) listOf(tx) else parts.map { it.tx }
     val month: YearMonth get() = YearMonth.from(tx.date)
+    /** Everything a search looks through. */
+    internal val searched: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        "$title ${parts.joinToString(" ") { it.title }} $categoryName ${txs.joinToString(" ") { "${it.name} ${it.purpose}" }}".lowercase()
+    }
 
     /** What of this entry belongs to [accounts]: all of it, its merged rows from there, or nothing. An empty set means every account. */
     fun within(accounts: Set<String>): Entry? {
@@ -108,23 +112,35 @@ data class MonthSummary(
             .filter { it.first.top == category }.takeIf { parts -> parts.any { it.first != category } }.orEmpty()
 }
 
+/** Tells which rows only move money between your own accounts. */
+internal class Transfers(private val ledger: Ledger) {
+    private val hiddenByPair = ledger.accounts.associate { it.id to it.kind }.let { kinds ->
+        ledger.pairs.flatMapTo(HashSet()) { p ->
+            val other = ledger.txById[p.otherId]
+            if (other != null && kinds[other.accountId] != AccountKind.PAYPAL) listOf(p.bankId, p.otherId) else listOf(p.bankId)
+        }
+    }
+
+    operator fun contains(tx: Tx) = tx.role == TxRole.INTERNAL || tx.id in hiddenByPair || tx.id in ledger.ownTransfers
+}
+
 /** Read-only view with everything the screens need, computed once per ledger. */
 class Overview(val ledger: Ledger) {
-    private val txById = ledger.txs.associateBy { it.id }
+    private val txById = ledger.txById
     private val byBill = ledger.allocations.groupBy { it.billId }
     private val byPayback = ledger.allocations.groupBy { it.paybackId }
-    private val kinds = ledger.accounts.associate { it.id to it.kind }
-    private val hiddenByPair = ledger.pairs.flatMapTo(HashSet()) { p ->
-        val other = txById[p.otherId]
-        if (other != null && kinds[other.accountId] != AccountKind.PAYPAL) listOf(p.bankId, p.otherId) else listOf(p.bankId)
-    }
+    private val transfers = Transfers(ledger)
+    /** Thousands of rows share a few categories. */
+    private val fullNames = HashMap<Category, String>()
 
     private val groupOf = ledger.groups.flatMap { g -> g.txIds.map { it to g } }.toMap()
 
     private val all: List<Entry> = run {
-        val single = ledger.txs.associate { it.id to entry(it) }
-        ledger.txs.map { tx ->
-            val e = single.getValue(tx.id)
+        val rows = ledger.txs.map(::entry)
+        if (groupOf.isEmpty()) return@run rows
+        val single = rows.associateBy { it.tx.id }
+        rows.map { e ->
+            val tx = e.tx
             val group = groupOf[tx.id] ?: return@map e
             val parts = group.txIds.mapNotNull(single::get)
             when {
@@ -160,17 +176,19 @@ class Overview(val ledger: Ledger) {
     }
     fun pairOf(id: String): TransferPair? = ledger.pairs.find { it.bankId == id || it.otherId == id }
 
-    fun isTransfer(tx: Tx) = tx.role == TxRole.INTERNAL || tx.id in hiddenByPair || tx.id in ledger.ownTransfers
+    fun isTransfer(tx: Tx) = tx in transfers
+
+    internal val byMonth: Map<YearMonth, List<Entry>> = visible.groupBy { it.month }
 
     /** The month with the first transaction, if there is any. */
-    val firstMonth: YearMonth? = visible.minOfOrNull { it.month }
+    val firstMonth: YearMonth? = byMonth.keys.minOrNull()
 
     /** With [accounts] set, only what they paid and received. The monthly limit is for everything together, so it is left out then. */
     fun summary(month: YearMonth, accounts: Set<String> = emptySet()): MonthSummary = summary(Period(month), accounts)
 
     /** The limit is monthly, so there is none for more than a month. */
     fun summary(period: Period, accounts: Set<String> = emptySet()): MonthSummary {
-        val inMonth = visible.filter { it.month in period }.mapNotNull { it.within(accounts) }
+        val inMonth = (if (period.span == Span.MONTH) byMonth[period.month].orEmpty() else visible.filter { it.month in period }).mapNotNull { it.within(accounts) }
         val spending = inMonth.filter { it.kind == EntryKind.SPENDING }
         val income = inMonth.filter { it.kind == EntryKind.INCOME }
         val exact = MonthSummary.Exact(byCategory(spending), byCategory(spending.filterNot { it.fixed }), byCategory(income))
@@ -195,15 +213,14 @@ class Overview(val ledger: Ledger) {
 
     /** The one category of a row that isn't split. It depends on [kind] and not on the row's sign, so both kinds always get one of their own. */
     private fun category(tx: Tx, kind: EntryKind): Category {
-        val (key, _, guess) = read(tx)
-        if (kind != EntryKind.INCOME) return ledger.current(ledger.txCategory[tx.id] ?: byRule(tx, false) ?: ledger.merchantCategory[key] ?: guess)
-        return ledger.current(ledger.txIncome[tx.id] ?: byRule(tx, true) ?: ledger.merchantIncome[key]?.takeIf { tx.amount > 0 } ?: if (tx.amount > 0) guess else Category.MONEY_BACK)
+        val key = tx.text.shop.key
+        if (kind != EntryKind.INCOME) return ledger.current(ledger.txCategory[tx.id] ?: byRule(tx, false) ?: ledger.merchantCategory[key] ?: tx.text.guess)
+        return ledger.current(ledger.txIncome[tx.id] ?: byRule(tx, true) ?: ledger.merchantIncome[key]?.takeIf { tx.amount > 0 } ?: if (tx.amount > 0) tx.text.guess else Category.MONEY_BACK)
     }
 
     private fun byRule(tx: Tx, income: Boolean): Category? = CategoryRules.fitting(ledger, tx, income)?.category
 
     private fun entry(tx: Tx): Entry {
-        val key = read(tx).key
         val merged = if (tx.amount < 0) byBill[tx.id].orEmpty() else byPayback[tx.id].orEmpty()
         val sum = merged.sumOf { it.amount }
         val net = if (tx.amount < 0) tx.amount + sum else tx.amount - sum
@@ -217,7 +234,7 @@ class Overview(val ledger: Ledger) {
             net = net,
             category = category,
             categoryName = categoryName(shares, category),
-            fixed = ledger.txFixed[tx.id] ?: ledger.merchantFixed[key] ?: false,
+            fixed = ledger.txFixed[tx.id] ?: ledger.merchantFixed[tx.text.shop.key] ?: false,
             paybacks = if (tx.amount < 0) byShownRow(merged) { it.paybackId } else emptyList(),
             split = split(shares, net),
         )
@@ -227,7 +244,9 @@ class Overview(val ledger: Ledger) {
     private fun shares(tx: Tx, kind: EntryKind) = if (tx.amount < 0 && kind != EntryKind.INCOME) Splitting.shares(ledger, tx.id) else emptyList()
 
     private fun categoryName(shares: List<Pair<Category, Long>>, category: Category) =
-        shares.map { it.first }.ifEmpty { listOf(category) }.joinToString(" + ", transform = ledger::fullNameOf)
+        if (shares.isEmpty()) fullName(category) else shares.joinToString(" + ") { fullName(it.first) }
+
+    private fun fullName(category: Category) = fullNames.getOrPut(category) { ledger.fullNameOf(category) }
 
     private fun split(shares: List<Pair<Category, Long>>, net: Long): List<Pair<Category, Long>> =
         if (shares.size < 2) emptyList() else shares.map { it.first }.zip(Splitting.divide(maxOf(-net, 0), shares.map { it.second }))
@@ -262,18 +281,4 @@ class Overview(val ledger: Ledger) {
     private fun byShownRow(allocations: List<Allocation>, other: (Allocation) -> String): List<Payback> =
         allocations.groupBy { a -> groupOf[other(a)]?.txIds?.firstOrNull(txById::containsKey) ?: other(a) }
             .mapNotNull { (id, a) -> txById[id]?.let { Payback(it, a.sumOf { x -> x.amount }) } }
-
-    private data class Reading(val key: String, val title: String, val guess: Category)
-
-    internal companion object {
-        /** The same as [Merchants.key], but read only once. */
-        fun key(tx: Tx) = read(tx).key
-
-        /** The same as [Merchants.cleanName], but read only once. */
-        fun cleanName(tx: Tx) = read(tx).title
-
-        /** Reading names is the slow part, and a transaction's text never changes. */
-        private val readings = java.util.concurrent.ConcurrentHashMap<Tx, Reading>()
-        private fun read(tx: Tx) = readings.getOrPut(tx) { Reading(Merchants.key(tx), Merchants.cleanName(tx), Categorizer.guess(tx)) }
-    }
 }

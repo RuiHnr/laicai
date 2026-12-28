@@ -41,6 +41,11 @@ You need JDK 17 or newer and the Android SDK.
 ./gradlew assembleRelease         # all versions, in app/build/outputs/apk
 ```
 
+The money rules are also proven for every input with Dafny, see [`proofs`](proofs/README.md).
+
+Release builds leave out unused code. What the libraries look up by name is kept in `app/proguard-rules.pro`, so after changing
+a library, open a release build once before relying on it.
+
 The signing key lives in `keystore/`, which git ignores. **Back that folder up.** Without it, a
 new build can't update the installed app, only replace it after an uninstall, which deletes its data.
 
@@ -73,6 +78,7 @@ received money start with `IN_`. Their choices are saved apart from those for sp
 Category rules (`CategoryRules.kt`) are asked every time and write nothing to the transactions. What you
 chose for one transaction goes first, then the highest rule that fits, then what you chose for a shop, and
 last the app's own guess (`Categorizer.kt`).
+What the app reads from a transaction's text, such as its shop and category, is worked out once and kept with it (`TxText.kt`).
 Names on screen come from `Names.kt`: your own for a shop's key, or a tidy version of the bank's. Rules match
 either one, and follow when you rename. Choices for a whole shop are listed by `ShopCategories.kt`.
 A purchase can be split over several categories (`Splitting.kt`). The parts are saved as shares, so they

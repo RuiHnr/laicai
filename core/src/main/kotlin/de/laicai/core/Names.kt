@@ -17,8 +17,8 @@ data class ShownName(
 /** All names of shops and people, the most used first, without deleted transactions. */
 fun Overview.names(): List<ShownName> {
     val used = entries.filter { it.tx.role == TxRole.NORMAL }.map { it.tx }.groupBy { ledger.titleOf(it) }.map { (title, txs) ->
-        val keys = txs.mapTo(LinkedHashSet()) { Overview.key(it) }
-        ShownName(title, keys, mostFirst(txs.map(Overview::cleanName)), mostFirst(txs.map(Merchants::displayName)), txs.size, keys.any(ledger.merchantNames::containsKey))
+        val keys = txs.mapTo(LinkedHashSet()) { Merchants.key(it) }
+        ShownName(title, keys, mostFirst(txs.map(Merchants::cleanName)), mostFirst(txs.map(Merchants::displayName)), txs.size, keys.any(ledger.merchantNames::containsKey))
     }
     // A name can outlive its transactions, such as after they were deleted.
     val seen = used.flatMapTo(HashSet()) { it.keys }
@@ -71,13 +71,13 @@ private fun typos(typed: String, word: String): Int {
  */
 fun Ledger.withNameFor(title: String, name: String): Ledger {
     val clean = name.trim()
-    val originals = txs.groupBy(Overview::key).mapValues { (_, t) -> t.mapTo(HashSet(), Overview::cleanName) }
-    val keys = txs.filter { titleOf(it) == title }.mapTo(HashSet(), Overview::key) + merchantNames.filterValues { it == title }.keys
+    val originals = txs.groupBy(Merchants::key).mapValues { (_, t) -> t.mapTo(HashSet(), Merchants::cleanName) }
+    val keys = txs.filter { titleOf(it) == title }.mapTo(HashSet(), Merchants::key) + merchantNames.filterValues { it == title }.keys
     if (keys.isEmpty() || clean == title) return this
     val (plain, own) = keys.partition { clean.isEmpty() || originals[it] == setOf(clean) }
     val next = copy(merchantNames = merchantNames - plain.toSet() + own.associateWith { clean })
     // Without the common name, the original ones can differ.
-    val now = next.txs.filter { Overview.key(it) in keys }.map(next::titleOf).distinctBy { it.lowercase() }.ifEmpty { return next }
+    val now = next.txs.filter { Merchants.key(it) in keys }.map(next::titleOf).distinctBy { it.lowercase() }.ifEmpty { return next }
     fun isOld(c: Condition) = c.field == Condition.Field.NAME && c.text.trim().equals(title, ignoreCase = true)
     fun List<List<Condition>>.renamed() = flatMap { block ->
         // "Without" has to leave out all of them, anything else may be any of them.

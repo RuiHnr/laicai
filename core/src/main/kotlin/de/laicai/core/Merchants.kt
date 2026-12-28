@@ -9,10 +9,10 @@ object Merchants {
         "the", "und", "sarl", "et", "cie", "sca", "inc", "ltd", "bv", "eu", "de", "com", "www",
     )
 
-    fun isPayPal(tx: Tx) = "paypal" in tx.name.lowercase() || "paypal" in tx.purpose.lowercase()
-
     /** The shop or person to show for a transaction, looking through PayPal where possible. */
-    fun displayName(tx: Tx): String {
+    fun displayName(tx: Tx): String = tx.text.shop.name
+
+    internal fun readName(tx: Tx): String {
         payPalCard.find(tx.name)?.let { return it.groupValues[1].trim() }
         if ("paypal" in tx.name.lowercase()) {
             payPalShop.find(tx.purpose)?.let { return it.groupValues[1].trim().trimEnd(',', '.') }
@@ -30,14 +30,15 @@ object Merchants {
      * [displayName] without what only the bank needs: legal forms, branch numbers and thanks. A
      * known brand is written the way it writes itself.
      */
-    fun cleanName(tx: Tx): String {
-        val raw = displayName(tx)
+    fun cleanName(tx: Tx): String = tx.text.shop.title
+
+    internal fun readTitle(raw: String, brand: String?): String {
         var name = raw.replace(place, "").replace(thanks, "").replace(branch, "").trim()
         // One can hide behind the other, as in "Nord GmbH 4711".
         repeat(3) { name = name.replace(number, "").replace(company, "").trim() }
         if (name.count { it.isLetter() } < 2) name = raw
         name = calm(name)
-        val brand = Brands.of(tx)?.label ?: return name
+        if (brand == null) return name
         // "Amazon Prime" says more than "Amazon", but a long rest is only an address or an order number.
         val rest = name.split(' ').takeIf { it.size == 2 && it[0].equals(brand, ignoreCase = true) && it[1].all(Char::isLetter) } ?: return brand
         return "$brand ${rest[1]}"
@@ -50,14 +51,23 @@ object Merchants {
     }
 
     /** Stable key used to remember corrections for a shop across its slightly different spellings. */
-    fun key(tx: Tx): String {
-        val words = nameWords(displayName(tx))
-        return words.take(2).joinToString(" ").ifEmpty { displayName(tx).lowercase() }
-    }
+    fun key(tx: Tx): String = tx.text.shop.key
 
     /** Words that say who it is, without filler such as "GmbH" or the "danke" in "REWE SAGT DANKE". */
     fun nameWords(name: String): List<String> = words(name).filter { it !in noise }
 
-    fun words(text: String): List<String> =
-        text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length > 1 }
+    /** Everything between the letters is left out, and so are single letters. */
+    fun words(text: String): List<String> = buildList {
+        val s = text.lowercase()
+        var start = 0
+        var i = 0
+        while (i <= s.length) {
+            val c = if (i < s.length) s.codePointAt(i) else 0
+            if (!Character.isLetter(c)) {
+                if (i - start > 1) add(s.substring(start, i))
+                start = i + Character.charCount(c)
+            }
+            i += Character.charCount(c)
+        }
+    }
 }

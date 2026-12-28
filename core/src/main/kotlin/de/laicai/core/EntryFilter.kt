@@ -32,7 +32,7 @@ data class EntryFilter(
     private fun has(category: Category) = category in categories || category.top in categories
 
     fun matches(e: Entry): Boolean {
-        val size = kotlin.math.abs(amount(e))
+        val size = if (min == null && max == null) 0 else kotlin.math.abs(amount(e))
         return (accounts.isEmpty() || e.txs.any { it.accountId in accounts }) &&
             // What a transfer was for doesn't count, so a category only shows spending and received money.
             (categories.isEmpty() || (e.kind != EntryKind.TRANSFER && e.categories.any(::has))) &&
@@ -43,14 +43,9 @@ data class EntryFilter(
             textMatches(e)
     }
 
-    private fun textMatches(e: Entry): Boolean {
-        val words = words()
-        if (words.isEmpty()) return true
-        val text = "${e.title} ${e.parts.joinToString(" ") { it.title }} ${e.categoryName} ${e.txs.joinToString(" ") { "${it.name} ${it.purpose}" }}".lowercase()
-        return words.all { it in text }
-    }
+    private fun textMatches(e: Entry) = words.all { it in e.searched }
 
-    private fun words() = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    private val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
 }
 
 fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item else this + item
