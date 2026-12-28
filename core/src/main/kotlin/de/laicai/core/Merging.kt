@@ -15,9 +15,10 @@ object Merging {
      * bring everything they are merged with.
      */
     fun combine(ledger: Ledger, leadId: String, otherIds: Collection<String>, name: String? = null): Ledger {
-        val view = Overview(ledger)
+        val byId = ledger.txs.associateBy { it.id }
+        val transfers = Transfers(ledger, byId)
         /** Money between your own accounts and deleted rows aren't counted, so they can't be merged into anything. */
-        fun row(id: String) = view.entry(id)?.takeIf { !view.isDeleted(it) }?.tx?.takeIf { it.amount != 0L && !view.isTransfer(it) }
+        fun row(id: String) = byId[id]?.takeIf { it.id !in ledger.deleted && it.amount != 0L && it !in transfers }
         val lead = row(leadId) ?: return ledger
         val others = (otherIds.toSet() - leadId).mapNotNull(::row)
         val (same, opposite) = others.partition { (it.amount < 0) == (lead.amount < 0) }

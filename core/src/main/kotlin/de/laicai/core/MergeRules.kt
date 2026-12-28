@@ -84,10 +84,10 @@ object MergeRules {
         if (rows.size < 2) return null
         val lead = rows.first()
         val parts = rows.map { tx ->
-            val rivals = rows.filter { it.id != tx.id && Overview.key(it) == Overview.key(tx) && (it.amount < 0) == (tx.amount < 0) }
+            val rivals = rows.filter { it.id != tx.id && Merchants.key(it) == Merchants.key(tx) && (it.amount < 0) == (tx.amount < 0) }
             val merged = allocated[tx.id]?.sum()
             RulePart(
-                key = Overview.key(tx), title = ledger.titleOf(tx), amount = tx.amount,
+                key = Merchants.key(tx), title = ledger.titleOf(tx), amount = tx.amount,
                 days = ChronoUnit.DAYS.between(lead.date, tx.date).toInt(),
                 words = if (rivals.isEmpty()) emptySet() else words(tx) - rivals.flatMap(::words).toSet(),
                 most = merged?.takeIf { it < tx.amount },
@@ -141,10 +141,10 @@ object MergeRules {
     fun find(ledger: Ledger, rule: MergeRule): List<RuleMatch> {
         if (rule.isCustom) return ConditionSearch(ledger, rule).find()
         if (rule.parts.size < 2) return emptyList()
-        val view = Overview(ledger)
+        val transfers = Transfers(ledger, ledger.txs.associateBy { it.id })
         val rows = rule.parts.indices.map { mutableListOf<Tx>() }
         for (tx in ledger.txs) {
-            if (tx.amount == 0L || tx.id in rule.skip || tx.id in ledger.deleted || view.isTransfer(tx)) continue
+            if (tx.amount == 0L || tx.id in rule.skip || tx.id in ledger.deleted || tx in transfers) continue
             partFor(ledger, rule, tx)?.let { rows[it] += tx }
         }
         val leads = rows[0]
@@ -247,7 +247,7 @@ object MergeRules {
     /** Which part of the rule a transaction is, or null. */
     private fun partFor(ledger: Ledger, rule: MergeRule, tx: Tx): Int? {
         if (rule.isCustom) return rule.parts.indices.find { rule.parts[it].where.orEmpty().match(ledger, tx) }
-        val key = Overview.key(tx)
+        val key = Merchants.key(tx)
         val fits = rule.parts.indices.filter { rule.parts[it].key == key && (rule.parts[it].amount < 0) == (tx.amount < 0) }
         if (fits.size < 2) return fits.firstOrNull()
         val words = words(tx)
@@ -265,7 +265,7 @@ object MergeRules {
         return parts.all { open.remove(it.key to (it.amount < 0)) }
     }
 
-    private fun words(tx: Tx) = Merchants.words(tx.purpose).toSet() - months
+    private fun words(tx: Tx) = tx.text.purposeWords - months
 
     private fun freeId(ledger: Ledger): String {
         val used = ledger.mergeRules.map { it.id }.toSet()

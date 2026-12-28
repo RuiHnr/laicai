@@ -12,8 +12,8 @@ data class ShopCategory(
 
 /** Every category chosen for a whole shop, by name. */
 fun Overview.shopCategories(): List<ShopCategory> {
-    val titles = ledger.txs.associate { Overview.key(it) to ledger.titleOf(it) }
-    val sorted = visible.filter { CategoryRules.isByShop(ledger, it) }.groupBy { (it.kind == EntryKind.INCOME) to Overview.key(it.tx) }
+    val titles = ledger.txs.associate { Merchants.key(it) to ledger.titleOf(it) }
+    val sorted = visible.filter { CategoryRules.isByShop(ledger, it) }.groupBy { (it.kind == EntryKind.INCOME) to Merchants.key(it.tx) }
     return (ledger.merchantCategory.toList() + ledger.merchantIncome.toList())
         .groupBy { (key, category) -> (titles[key] ?: ledger.merchantNames[key] ?: key.replaceFirstChar(Char::uppercase)) to ledger.current(category) }
         .map { (what, choices) ->

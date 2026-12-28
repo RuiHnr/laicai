@@ -1,8 +1,6 @@
 package de.laicai.core
 
 import java.text.Normalizer
-import java.util.Optional
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Well-known shops and services whose logo ships with the app. Matching happens on the phone, on
@@ -154,24 +152,22 @@ val Entry.brand: Brand? get() = if (kind == EntryKind.TRANSFER) null else txs.ma
 object Brands {
     private class Phrase(val brand: Brand, val text: String, val shopOnly: Boolean)
 
+    /** By their first letter. All of them start with a space. */
     private val phrases = Brand.entries.flatMap { b ->
         b.phrases.map { p ->
             val words = p.removePrefix("?")
             Phrase(b, if (words.endsWith('*')) " " + words.dropLast(1) else " $words ", p.startsWith('?'))
         }
-    }
+    }.groupBy { it.text[1] }
 
     private val company = setOf("gmbh", "ag", "se", "kg", "co", "ohg", "mbh", "ltd", "inc", "bv", "sarl", "de", "com", "eu", "sagt", "danke", "filiale", "fil", "store", "online", "deutschland", "germany")
     private val card = Regex("kartenzahlung|kartenumsatz|debitkarte|kreditkarte|girocard", RegexOption.IGNORE_CASE)
     private val accents = Regex("\\p{M}+")
     private val separators = Regex("[^a-z0-9]+")
 
-    /** Names repeat and never change, so each is read once. */
-    private val known = ConcurrentHashMap<Pair<String, Boolean>, Optional<Brand>>()
+    fun of(tx: Tx): Brand? = tx.text.shop.brand
 
-    fun of(tx: Tx): Brand? = known.getOrPut(Merchants.displayName(tx) to card.containsMatchIn(tx.purpose)) {
-        Optional.ofNullable(find(Merchants.displayName(tx), card.containsMatchIn(tx.purpose)))
-    }.orElse(null)
+    internal fun isCard(purpose: String) = card.containsMatchIn(purpose)
 
     /** The brand named first wins, and the longer phrase if two start at the same word ("Uber Eats"). */
     fun find(name: String, paidByCard: Boolean = false): Brand? {
@@ -180,8 +176,12 @@ object Brands {
             val words = text.trim().split(' ')
             paidByCard || words.size == 1 || words.any { it in company || it.all(Char::isDigit) }
         }
-        return phrases.mapNotNull { p -> text.indexOf(p.text).takeIf { it >= 0 && (!p.shopOnly || shop) }?.let { p to it } }
-            .minWithOrNull(compareBy({ it.second }, { -it.first.text.length }))?.first?.brand
+        for (i in 0 until text.length - 1) {
+            if (text[i] != ' ') continue
+            val here = phrases[text[i + 1]].orEmpty().filter { text.startsWith(it.text, i) && (!it.shopOnly || shop) }
+            return (here.maxByOrNull { it.text.length } ?: continue).brand
+        }
+        return null
     }
 
     private fun plain(name: String): String {

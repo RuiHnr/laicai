@@ -1,7 +1,7 @@
 package de.laicai.core
 
 object Categorizer {
-    private val rules: List<Pair<Category, List<String>>> = listOf(
+    private val rules = WordList(
         Category.GROCERIES to listOf(
             "rewe", "edeka", "aldi", "lidl", "netto", "penny", "kaufland", "dm drogerie", "dm fil", "dm-",
             "rossmann", "alnatura", "denns", "tegut", "norma", "globus", "hit markt", "bäckerei", "baeckerei", "metzgerei",
@@ -47,7 +47,7 @@ object Categorizer {
     )
 
     /** What tells the subcategories of the category above apart. Without a match, the main category is enough. */
-    private val subRules: List<Pair<Category, List<String>>> = listOf(
+    private val subRules = WordList(
         Category.DRUGSTORE to listOf("dm drogerie", "dm fil", "dm-", "rossmann"),
         Category.BAKERY to listOf("bäckerei", "baeckerei"),
         Category.SUPERMARKET to listOf(
@@ -85,7 +85,7 @@ object Categorizer {
         Category.HOME to listOf("ikea", "obi ", "bauhaus", "hornbach"),
     )
 
-    private val incomeRules: List<Pair<Category, List<String>>> = listOf(
+    private val incomeRules = WordList(
         Category.SALARY to listOf("gehalt", "lohn", "salary", "bezüge", "besoldung"),
         Category.ALLOWANCE to listOf("taschengeld", "unterhalt", "kindergeld", "bafög", "bafoeg", "allowance", "stipendium"),
         Category.INTEREST to listOf("zinsen", "dividende", "habenzins"),
@@ -93,24 +93,34 @@ object Categorizer {
     )
 
     /** The category for money received or spent, with a subcategory when the words say which. */
-    fun guess(tx: Tx): Category {
-        val name = " ${Merchants.displayName(tx).lowercase()} "
-        val purpose = " ${tx.purpose.lowercase()} "
+    fun guess(tx: Tx): Category = tx.text.guess
+
+    internal fun read(tx: Tx, shop: ShopText): Category {
+        val purpose = padded(tx.purpose)
         // Money from a shop you'd know from its name is a refund.
-        if (tx.amount > 0) return find(incomeRules, purpose) ?: find(incomeRules, name) ?: if (find(rules, name) != null) Category.MONEY_BACK else Category.OTHER_INCOME
-        val main = find(rules, name) ?: find(rules, purpose) ?: return Category.OTHER
-        val subs = subRules.filter { it.first.parent == main }
-        return find(subs, name) ?: find(subs, purpose) ?: main
+        if (tx.amount > 0) return incomeRules.find(purpose) ?: shop.income ?: if (shop.spending != null) Category.MONEY_BACK else Category.OTHER_INCOME
+        val main = shop.spending ?: rules.find(purpose) ?: return Category.OTHER
+        val isPart = { c: Category -> c.parent == main }
+        return subRules.find(padded(shop.name), isPart) ?: subRules.find(purpose, isPart) ?: main
     }
 
-    private fun find(rules: List<Pair<Category, List<String>>>, text: String) = rules.firstOrNull { (_, words) -> words.any { startsWord(text, it) } }?.first
+    internal fun incomeIn(name: String) = incomeRules.find(padded(name))
+    internal fun spendingIn(name: String) = rules.find(padded(name))
+    private fun padded(text: String) = " ${text.lowercase()} "
+}
 
-    private fun startsWord(text: String, word: String): Boolean {
-        var i = text.indexOf(word)
-        while (i >= 0) {
-            if (i == 0 || !text[i - 1].isLetter()) return true
-            i = text.indexOf(word, i + 1)
+/** Finds which category's words a text has. A word also counts at the start of a longer one. The first category that fits wins. */
+private class WordList(vararg categories: Pair<Category, List<String>>) {
+    private class Word(val text: String, val category: Category, val place: Int)
+
+    private val byLetter: Map<Char, List<Word>> = categories.flatMapIndexed { i, (c, words) -> words.map { Word(it, c, i) } }.groupBy { it.text[0] }
+
+    fun find(text: String, belongs: (Category) -> Boolean = { true }): Category? {
+        var best: Word? = null
+        for (i in text.indices) {
+            if (i > 0 && text[i - 1].isLetter()) continue
+            for (w in byLetter[text[i]] ?: continue) if (w.place < (best?.place ?: Int.MAX_VALUE) && belongs(w.category) && text.startsWith(w.text, i)) best = w
         }
-        return false
+        return best?.category
     }
 }

@@ -2,6 +2,7 @@ package de.laicai.core
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -11,7 +12,15 @@ import java.time.LocalDate
 object LocalDateSerializer : KSerializer<LocalDate> {
     override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
-    override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): LocalDate = read(decoder.decodeString())
+
+    /** Every start reads thousands of dates, and this way takes a fraction of the time of [LocalDate.parse], which still reads anything unusual. */
+    private fun read(s: String): LocalDate {
+        fun number(from: Int, to: Int): Int = (from until to).fold(0) { n, i -> if (n < 0 || s[i] !in '0'..'9') -1 else n * 10 + (s[i] - '0') }
+        if (s.length != 10 || s[4] != '-' || s[7] != '-') return LocalDate.parse(s)
+        val (year, month, day) = Triple(number(0, 4), number(5, 7), number(8, 10))
+        return if (year < 0 || month < 0 || day < 0) LocalDate.parse(s) else LocalDate.of(year, month, day)
+    }
 }
 
 @Serializable
@@ -50,7 +59,10 @@ data class Tx(
     /** PayPal's link from a funding row to the purchase it paid for. */
     val relatedId: String? = null,
     val role: TxRole = TxRole.NORMAL,
-)
+) {
+    @Transient private var read: TxText? = null
+    internal val text: TxText get() = read ?: TxText.of(this).also { read = it }
+}
 
 /** Part of a payback (money received) that is merged into a bill (money spent). */
 @Serializable
@@ -120,4 +132,4 @@ data class Ledger(
 )
 
 /** How a shop or person is called on screen: your own name, or a tidy version of the bank's. */
-fun Ledger.titleOf(tx: Tx): String = merchantNames[Overview.key(tx)] ?: Overview.cleanName(tx)
+fun Ledger.titleOf(tx: Tx): String = merchantNames[tx.text.shop.key] ?: tx.text.shop.title

@@ -67,7 +67,7 @@ object CategoryRules {
     internal fun isByShop(ledger: Ledger, e: Entry): Boolean {
         val income = e.kind == EntryKind.INCOME
         if (e.kind == EntryKind.TRANSFER || (income && e.tx.amount <= 0) || isByHand(ledger, e)) return false
-        return (if (income) ledger.merchantIncome else ledger.merchantCategory).containsKey(Overview.key(e.tx)) && fitting(ledger, e.tx, income) == null
+        return (if (income) ledger.merchantIncome else ledger.merchantCategory).containsKey(Merchants.key(e.tx)) && fitting(ledger, e.tx, income) == null
     }
 
     private fun isByHand(ledger: Ledger, e: Entry) = e.split.isNotEmpty() || (if (e.kind == EntryKind.INCOME) ledger.txIncome else ledger.txCategory).containsKey(e.tx.id)

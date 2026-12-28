@@ -46,9 +46,10 @@ object Importer {
         }
         // The same booking can carry slightly different text in the CSV file and over FinTS.
         fresh += rest.filterNot { row ->
+            val words by lazy { Merchants.words(row.name + " " + row.purpose).toSet() }
             val hit = unmatched.withIndex()
                 .filter { (_, t) -> t.date == row.date && t.amount == row.amount }
-                .maxByOrNull { (_, t) -> overlap(t.name + " " + t.purpose, row.name + " " + row.purpose) }
+                .maxByOrNull { (_, t) -> words.count { it in t.text.bankWords || it in t.text.purposeWords } }
             if (hit != null) unmatched.removeAt(hit.index)
             hit != null
         }
@@ -86,10 +87,12 @@ object Importer {
      * Finds the known transaction for each such row. Each one is used once, and the most alike go first.
      */
     private fun twins(rows: List<Statement.Row>, known: List<Tx>): Map<Statement.Row, Tx> {
+        val byAmount = known.groupBy { it.amount }
         val possible = rows.flatMap { r ->
-            known.filter { it.isOnline != r.isOnline && it.amount == r.amount && it.role == r.role }.mapNotNull { t ->
+            val words by lazy { Merchants.words(r.name).toSet() }
+            byAmount[r.amount].orEmpty().filter { it.isOnline != r.isOnline && it.role == r.role }.mapNotNull { t ->
                 val days = kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(t.date, r.date))
-                val alike = overlap(t.name, r.name)
+                val alike = words.count { it in t.text.bankWords }
                 // Around midnight the two can disagree about the day, but then the name has to fit.
                 if (days == 0L || (days == 1L && alike > 0)) Triple(r, t, alike * 2 - days) else null
             }
@@ -111,11 +114,5 @@ object Importer {
         return same?.id ?: exact
     }
 
-    private fun overlap(a: String, b: String): Int {
-        val wa = Merchants.words(a).toSet()
-        return Merchants.words(b).toSet().count { it in wa }
-    }
-
-    private fun hash(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
-        .take(10).joinToString("") { "%02x".format(it) }
+    private fun hash(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString(0, 10)
 }
