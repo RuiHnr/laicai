@@ -59,26 +59,26 @@ class NamesAndFactsTest {
     @Test fun aRunningMonthIsComparedUpToTheSameDay() {
         val view = Overview(ledger)
         val december = YearMonth.of(2026, 12)
-        val f = view.monthFacts(december, today = LocalDate.of(2026, 12, 22))
+        val f = view.monthFacts(Period(december), today = LocalDate.of(2026, 12, 22))
         assertEquals(9000L, f.summary.spent)
         assertEquals("the 28th hasn't come yet", 3000L, f.before)
         assertEquals(10, f.daysLeft)
         assertEquals(1100L, f.leftPerDay)
         assertEquals(9000L / 22, f.perDay)
         assertEquals("fixed costs stay out", listOf(-8000L, -1000L), f.largest.map { it.net })
-        val over = view.monthFacts(december, today = LocalDate.of(2027, 1, 5))
+        val over = view.monthFacts(Period(december), today = LocalDate.of(2027, 1, 5))
         assertEquals(8000L, over.before)
         assertNull(over.daysLeft)
         assertNull(over.leftPerDay)
-        assertNull("nothing came before", view.monthFacts(YearMonth.of(2026, 11)).before)
+        assertNull("nothing came before", view.monthFacts(Period(YearMonth.of(2026, 11))).before)
     }
 
     @Test fun categoriesAndShops() {
         val view = Overview(ledger)
-        val f = view.categoryFacts(Category.EATING_OUT, YearMonth.of(2026, 12), today = LocalDate.of(2027, 1, 5))
+        val f = view.categoryFacts(Category.EATING_OUT, Period(YearMonth.of(2026, 12)), today = LocalDate.of(2027, 1, 5))
         assertEquals(CategoryFacts(8000, 1, 8000, false, 8000, listOf(view.entry(ledger.find("TRATTORIA").id)!! to -8000L)), f)
-        assertEquals(700_00L, view.categoryFacts(Category.HOUSING, YearMonth.of(2026, 12)).amount)
-        assertEquals(0L, view.categoryFacts(Category.HOUSING, YearMonth.of(2026, 12), withFixed = false).amount)
+        assertEquals(700_00L, view.categoryFacts(Category.HOUSING, Period(YearMonth.of(2026, 12))).amount)
+        assertEquals(0L, view.categoryFacts(Category.HOUSING, Period(YearMonth.of(2026, 12)), withFixed = false).amount)
         val shop = view.merchantFacts(view.entry(ledger.find("TRATTORIA").id)!!)!!
         assertEquals(MerchantFacts(3, 16000, 5333, LocalDate.of(2026, 11, 20)), shop)
         assertNull(view.merchantFacts(view.entry(ledger.find("Kiosk").id)!!))

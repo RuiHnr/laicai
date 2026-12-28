@@ -55,6 +55,17 @@ class Insights(private val overview: Overview, val month: YearMonth, private val
         return (1L..count).map { month.minusMonths(it) }.filter { it >= first }
     }
 
+    private fun Map<YearMonth, List<Entry>>.inside(period: Period): List<Entry> = filterKeys { it in period }.values.flatten()
+
+    /** The months in [period] that are over and complete, for an average that a few days can't make look cheap. */
+    fun fullMonths(period: Period): List<YearMonth> {
+        val first = firstFull ?: return emptyList()
+        return generateSequence(first) { it.plusMonths(1) }.takeWhile { it < YearMonth.from(today) }.filter { it in period }.toList()
+    }
+
+    /** What a month cost on average, or null without a full one. */
+    fun average(period: Period): Long? = fullMonths(period).takeIf { it.isNotEmpty() }?.mean { spent(it) }
+
     private fun spent(m: YearMonth, until: Int = 31, category: Category? = null): Long = daily[m].orEmpty().filter { it.tx.date.dayOfMonth <= until }
         .sumOf { e -> if (category == null) -e.net else e.slices.filter { it.first.top == category }.sumOf { it.second } }
 
@@ -90,25 +101,33 @@ class Insights(private val overview: Overview, val month: YearMonth, private val
         return Pace(soFar, usual, if (current) soFar.last() + usual.last() - usual[soFar.lastIndex] else soFar.last())
     }
 
-    /** What one category or subcategory cost in a month. With fixed costs, because all of rent is one. */
-    fun inCategory(category: Category, m: YearMonth): Long =
-        spending[m].orEmpty().sumOf { e -> e.slices.filter { it.first == category || it.first.top == category }.sumOf { it.second } }
+    /** What one category or subcategory cost. With fixed costs, because all of rent is one. */
+    fun inCategory(category: Category, period: Period): Long =
+        spending.inside(period).sumOf { e -> e.slices.filter { it.first == category || it.first.top == category }.sumOf { it.second } }
 
-    fun shops(year: Boolean, count: Int = 5): List<Shop> =
-        (if (year) daily.filterKeys { it.year == month.year }.values.flatten() else daily[month].orEmpty())
-            .groupBy { Overview.key(it.tx) }.values
+    fun shops(period: Period = Period(month), count: Int = 5): List<Shop> = shops(daily.inside(period).map { it to -it.net }).take(count)
+
+    /** For each main category the shop that got the most of it, the largest first. */
+    fun favorites(period: Period = Period(month)): List<Pair<Category, Shop>> =
+        daily.inside(period).flatMap { e -> e.slices.map { (c, cents) -> c.top to (e to cents) } }.groupBy({ it.first }, { it.second })
+            .mapNotNull { (c, parts) -> shops(parts).firstOrNull()?.let { c to it } }.sortedByDescending { it.second.spent }
+
+    /** Adds up what each purchase counts for, the most expensive shop first. */
+    private fun shops(purchases: List<Pair<Entry, Long>>): List<Shop> =
+        purchases.groupBy { Overview.key(it.first.tx) }.values
             // One shop can write its name in several ways, and you can give several the same name.
-            .groupBy { e -> e.maxBy { it.tx.date }.title }.values.map { it.flatten() }.map { e -> Shop(e.maxBy { it.tx.date }, e.sumOf { -it.net }, e.size) }
-            .filter { it.spent > 0 }.sortedByDescending { it.spent }.take(count)
+            .groupBy { all -> all.maxBy { it.first.tx.date }.first.title }.values.map { it.flatten() }
+            .map { all -> Shop(all.maxBy { it.first.tx.date }.first, all.sumOf { it.second }, all.distinctBy { it.first.tx.id }.size) }
+            .filter { it.spent > 0 }.sortedByDescending { it.spent }
 
-    fun biggest(count: Int = 3): List<Entry> = daily[month].orEmpty().filter { it.net < 0 }.sortedBy { it.net }.take(count)
+    fun biggest(period: Period = Period(month), count: Int = 3): List<Entry> = daily.inside(period).filter { it.net < 0 }.sortedBy { it.net }.take(count)
 
     /**
-     * What others paid back on this month's bills, and on how many. Money back from the shop itself
+     * What others paid back on the bills of this time, and on how many. Money back from the shop itself
      * is a refund and doesn't count.
      */
-    fun paidBack(): Pair<Long, Int> {
-        val bills = byMonth[month].orEmpty().map { e -> val shop = Overview.key(e.tx); e.paybacks.filter { Overview.key(it.tx) != shop }.sumOf { it.amount } }.filter { it > 0 }
+    fun paidBack(period: Period = Period(month)): Pair<Long, Int> {
+        val bills = byMonth.inside(period).map { e -> val shop = Overview.key(e.tx); e.paybacks.filter { Overview.key(it.tx) != shop }.sumOf { it.amount } }.filter { it > 0 }
         return bills.sum() to bills.size
     }
 

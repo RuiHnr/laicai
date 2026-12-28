@@ -53,12 +53,12 @@ private class ContentEnd {
 private val LocalPageEnd = compositionLocalOf<ContentEnd?> { null }
 
 /**
- * The background of the pages without a colored block: gold waves behind the title, a sea at the
+ * The background of every page: gold waves at the top, a sea at the
  * bottom, and an old coin that rises from it when the page has room. The content marks its end
- * with [PageEnd]. A page without a [title] has no waves at its top. [bottom] is what covers the lower edge, such as the tab bar.
+ * with [PageEnd]. [bottom] is what covers the lower edge, such as the tab bar.
  */
 @Composable
-fun Page(modifier: Modifier = Modifier, bottom: Dp = 0.dp, title: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+fun Page(modifier: Modifier = Modifier, bottom: Dp = 0.dp, content: @Composable BoxScope.() -> Unit) {
     val end = remember { ContentEnd() }
     val ground = MaterialTheme.colorScheme.background
     val density = LocalDensity.current
@@ -70,7 +70,7 @@ fun Page(modifier: Modifier = Modifier, bottom: Dp = 0.dp, title: Boolean = true
         Box(modifier.fillMaxSize().background(ground).onGloballyPositioned { end.page = it }) {
             // Kept as one picture, so scrolling doesn't draw all the rings again.
             Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-                if (title) titleWaves(ground, top + 190.dp.toPx())
+                titleWaves(ground, top + 190.dp.toPx())
                 coinOverTheSea(ground, size.height - bottom.toPx(), rise)
             }
             content()

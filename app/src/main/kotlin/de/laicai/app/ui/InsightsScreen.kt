@@ -1,13 +1,6 @@
 package de.laicai.app.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -45,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,18 +56,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.laicai.app.Shown
 import de.laicai.core.Account
+import de.laicai.core.CardKind
 import de.laicai.core.InsightCard
 import de.laicai.core.Money
+import de.laicai.core.Period
+import de.laicai.core.Span
 import de.laicai.core.cards
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-/** Your cards for one month and, if you chose one, one account. While [editing], they are a short list to change instead. */
+/** Your cards for one month, one year or everything and, if you chose one, one account. While [editing], they stay as they are, to be moved, removed and added to. */
 @Composable
 fun InsightsScreen(
-    shown: Shown, padding: PaddingValues, month: YearMonth, onMonth: (YearMonth) -> Unit, go: CardLinks,
+    shown: Shown, padding: PaddingValues, period: Period, onPeriod: (Period) -> Unit, go: CardLinks,
     editing: Boolean, onEditing: (Boolean) -> Unit, onCards: (done: String?, List<InsightCard>) -> Unit, onAccounts: (List<Account>) -> Unit,
 ) {
     val accounts = shown.ledger.accounts
@@ -86,29 +83,55 @@ fun InsightsScreen(
     val withFixed = rememberSaveable { mutableStateOf(false) }
     // Which card's options are open.
     var changing by rememberSaveable { mutableStateOf<Int?>(null) }
-    val data = rememberCardData(shown, month, only)
+    val data = rememberCardData(shown, period, only)
     val cards = shown.ledger.cards
+    val month = { m: YearMonth -> onPeriod(period.copy(month = m)) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     fun replace(at: Int, card: InsightCard) = onCards(null, cards.mapIndexed { i, old -> if (i == at) card else old })
     val hold = LocalHold.current
     val pills = rememberScrollState()
-    val slide = rememberMonthSlide(month)
+    val slide = rememberMonthSlide(period)
     OnTapAgain { scroll.animateScrollTo(0) }
-    AnimatedContent(editing, Modifier.fillMaxSize(), { (fadeIn(tween(180, 60)) + scaleIn(spring(0.8f, 400f), 0.96f)).togetherWith(fadeOut(tween(90))) }, label = "editing") { edits ->
-    if (edits) CardsEditor(shown, month, padding, { changing = it }, onCards) { onEditing(false) }
-    else Page(bottom = padding.calculateBottomPadding()) { Column(Modifier.fillMaxSize().swipeMonths(slide, month, onMonth).verticalScroll(scroll).padding(padding).padding(bottom = 24.dp)) {
-        ScreenTitle("Insights") { TitleButton("pencil", EDIT_CARDS, { onEditing(true) }) }
+    // A new card goes to the end, so show it there.
+    val count = remember { intArrayOf(cards.size) }
+    LaunchedEffect(cards.size) {
+        val more = cards.size > count[0]
+        count[0] = cards.size
+        if (more && editing) { withFrameNanos {}; scroll.animateScrollTo(scroll.maxValue) }
+    }
+    Page(bottom = padding.calculateBottomPadding()) { Column(Modifier.fillMaxSize().swipeMonths(slide, period, month).verticalScroll(scroll).padding(padding).padding(bottom = 24.dp)) {
+        ScreenTitle(if (editing) EDIT_CARDS else "Insights") {
+            if (!editing) TitleButton("pencil", EDIT_CARDS, { onEditing(true) })
+            else {
+                if (shown.ledger.insightCards != null) TitleButton("Reset") { onCards("Cards reset", InsightCard.START) }
+                TitleButton("check", "Done", { onEditing(false) })
+            }
+        }
         if (accounts.size > 1) Row(Modifier.horizontalScroll(pills).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Pill(only.isEmpty(), { picked = emptyList() }, role = Role.RadioButton) { Text("All", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge) }
             ReorderRow(accounts, 10.dp, onAccounts, pills) { a, tap -> Pill(a.id in only, { tap { pick(a) } }, role = Role.RadioButton) { AccountPillContent(accounts, a) } }
         }
-        MonthSwitcher(month, onMonth) { hold(Held.Month(month, only)) }
+        Choice(Span.entries.map { it.label to it }, period.span, height = 40.dp) { onPeriod(period.copy(span = it)) }
+        PeriodSwitcher(period, month) { hold(Held.Month(period.month, only, period.span)) }
         // What an account changes is further up, so go there.
         Column(Modifier.slides(slide)) {
-            Cards(cards, data, go, withFixed, onMonth, { if (accounts.size > 1) { pick(it); scope.launch { scroll.animateScrollTo(0) } } }, CardActions({ changing = it }, { replace(it, cards[it].copy(collapsed = !cards[it].collapsed)) }, { onEditing(true) }))
+            Cards(
+                cards, data, go, withFixed, onPeriod, { if (accounts.size > 1) { pick(it); scope.launch { scroll.animateScrollTo(0) } } },
+                CardActions({ changing = it }, { replace(it, cards[it].copy(collapsed = !cards[it].collapsed)) }, { onEditing(true) }, { at -> onCards("Card removed", cards.filterIndexed { i, _ -> i != at }) }, { onCards(null, it) }),
+                editing, scroll,
+            )
+            val away = cards.mapNotNull { it.kind }.filterNot { it.fits(period.span) }.map { it.title }
+            if (away.isNotEmpty()) Text(
+                "Only for a month: ${away.joinToString(", ")}.", Modifier.padding(24.dp, 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        if (cards.isEmpty()) BigButton("Add a card", "plus", { onEditing(true) })
+        if (editing || cards.isEmpty()) BigButton("Add a card", "plus", { onEditing(true); adding = true })
         PageEnd()
     } }
+    if (adding) AddCard(shown, data, { adding = false }) { kind ->
+        onCards("Card added", cards + InsightCard.of(kind))
+        // Which category is the point of this card, so it asks right away.
+        if (kind == CardKind.CATEGORY) changing = cards.size
     }
     changing?.let { i ->
         cards.getOrNull(i)?.let { card -> CardOptions(card, { replace(i, it) }, { changing = null; go.editCategories() }) { changing = null } }
@@ -123,8 +146,10 @@ private val BARS = 150.dp
 private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
 private val januaryMonth = DateTimeFormatter.ofPattern("MMM\u00a0yy", Locale.ENGLISH)
 
-/** One month of a chart, with a bar for each of [values]. */
-class MonthBar(val month: YearMonth, val values: List<Long>)
+/** One month or year of a chart, with a bar for each of [values]. */
+class MonthBar(val period: Period, val values: List<Long>) {
+    val month: YearMonth get() = period.month
+}
 
 /**
  * All months, oldest first. Swiping moves through them; a tap only chooses one, so the others stay
@@ -133,13 +158,13 @@ class MonthBar(val month: YearMonth, val values: List<Long>)
  */
 @Composable
 internal fun MonthBars(
-    title: String, history: List<MonthBar>, selected: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modifier = Modifier,
-    limit: Long? = null, colors: List<Color> = emptyList(), names: List<String> = emptyList(), onHold: (YearMonth) -> Unit = {},
+    title: String, history: List<MonthBar>, selected: Period?, onPeriod: (Period) -> Unit, modifier: Modifier = Modifier,
+    limit: Long? = null, colors: List<Color> = emptyList(), names: List<String> = emptyList(), onHold: (Period) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val quiet = quiet()
     val bad = LocalLaicaiColors.current.bad
-    val chosen = history.indexOfFirst { it.month == selected }.coerceAtLeast(0)
+    val chosen = history.indexOfFirst { it.period == selected }.let { if (it < 0) history.lastIndex else it }
     val end = (history.size - VISIBLE_MONTHS).coerceAtLeast(0)
     val list = rememberLazyListState(minOf(chosen, end))
     // The arrows at the top can choose a month that isn't in view.
@@ -159,13 +184,14 @@ internal fun MonthBars(
         val gap = 10.dp
         val width = (maxWidth - gap * (VISIBLE_MONTHS - 1)) / VISIBLE_MONTHS
         LazyRow(Modifier.fillMaxWidth().semantics { contentDescription = title }, list, horizontalArrangement = Arrangement.spacedBy(gap), flingBehavior = rememberSnapFlingBehavior(list, SnapPosition.Start)) {
-            items(history, key = { it.month.toString() }) { m ->
-                val on = m.month == selected
+            items(history, key = { "${it.period}" }) { m ->
+                // Without a chosen one, all of them count.
+                val on = selected == null || m.period == selected
                 val single = m.values.singleOrNull()
                 val spoken = if (single != null) Money.format(single) else m.values.zip(names).joinToString(", ") { (cents, name) -> "$name ${Money.format(cents)}" }
                 Column(
-                    Modifier.width(width).combinedClickable(onClickLabel = "Show this month", onLongClickLabel = MORE, onLongClick = { onHold(m.month) }) { onMonth(m.month) }
-                        .clearAndSetSemantics { contentDescription = "${m.month.label()}: $spoken"; this.selected = on },
+                    Modifier.width(width).combinedClickable(onClickLabel = if (m.period.span == Span.YEAR) "Show this year" else "Show this month", onLongClickLabel = MORE, onLongClick = { onHold(m.period) }) { onPeriod(m.period) }
+                        .clearAndSetSemantics { contentDescription = "${m.period.label()}: $spoken"; this.selected = m.period == selected },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(Modifier.height(BARS), Arrangement.spacedBy(2.dp), Alignment.Bottom) {
@@ -179,8 +205,8 @@ internal fun MonthBars(
                         }
                     }
                     Text(
-                        m.month.format(if (m.month.monthValue == 1) januaryMonth else shortMonth), Modifier.padding(top = 9.dp),
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.Bold else null, maxLines = 1, softWrap = false,
+                        if (m.period.span == Span.YEAR) m.period.label() else m.month.format(if (m.month.monthValue == 1) januaryMonth else shortMonth), Modifier.padding(top = 9.dp),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (m.period == selected) FontWeight.Bold else null, maxLines = 1, softWrap = false,
                     )
                     if (single != null) FittingText(Money.rounded(single), if (on) scheme.onSurface else scheme.onSurfaceVariant, MaterialTheme.typography.labelSmall)
                 }

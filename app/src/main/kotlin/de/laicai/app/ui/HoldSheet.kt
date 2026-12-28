@@ -67,6 +67,8 @@ import de.laicai.core.Entry
 import de.laicai.core.EntryFilter
 import de.laicai.core.EntryKind
 import de.laicai.core.Money
+import de.laicai.core.Period
+import de.laicai.core.Span
 import de.laicai.core.categoryFacts
 import de.laicai.core.fullNameOf
 import de.laicai.core.merchantFacts
@@ -80,13 +82,13 @@ import kotlinx.coroutines.launch
 
 /** Something that was held down, to see more about it. */
 sealed interface Held {
-    data class Month(val month: YearMonth, val accounts: Set<String> = emptySet()) : Held
-    data class OfCategory(val category: Category, val month: YearMonth = YearMonth.now(), val accounts: Set<String> = emptySet(), val withFixed: Boolean = true) : Held
+    data class Month(val month: YearMonth, val accounts: Set<String> = emptySet(), val span: Span = Span.MONTH) : Held
+    data class OfCategory(val category: Category, val month: YearMonth = YearMonth.now(), val accounts: Set<String> = emptySet(), val withFixed: Boolean = true, val span: Span = Span.MONTH) : Held
     data class Transaction(val id: String) : Held
     /** Several selected ones, to sort them into a category together. */
     data class Several(val ids: List<String>) : Held
-    data class Fixed(val month: YearMonth) : Held
-    data class Income(val month: YearMonth) : Held
+    data class Fixed(val month: YearMonth, val span: Span = Span.MONTH) : Held
+    data class Income(val month: YearMonth, val span: Span = Span.MONTH) : Held
 }
 
 /** Shows more about what is held down. Anything on a screen can call it. */
@@ -96,7 +98,7 @@ val LocalHold = staticCompositionLocalOf<(Held) -> Unit> { {} }
 interface HoldActions {
     fun open(id: String)
     fun list(filter: EntryFilter, month: YearMonth)
-    fun insights(month: YearMonth)
+    fun insights(period: Period)
     fun setLimit()
     fun rename(id: String)
     fun merge(id: String)
@@ -122,8 +124,8 @@ fun HoldSheet(held: Held?, shown: Shown, model: AppModel, under: String?, action
                 is Held.OfCategory -> CategorySheet(content, shown, actions, ::leave)
                 is Held.Transaction -> TransactionSheet(content.id, shown, model, under, actions, ::leave, onClose)
                 is Held.Several -> SeveralSheet(content.ids, shown, model, actions, onClose)
-                is Held.Fixed -> TotalSheet("Fixed costs", "lock", content.month, EntryFilter(fixed = true), shown, actions, ::leave)
-                is Held.Income -> TotalSheet("Income", "coins", content.month, EntryFilter(direction = EntryFilter.Direction.RECEIVED), shown, actions, ::leave)
+                is Held.Fixed -> TotalSheet("Fixed costs", "lock", content.month, EntryFilter(fixed = true, span = content.span), shown, actions, ::leave)
+                is Held.Income -> TotalSheet("Income", "coins", content.month, EntryFilter(direction = EntryFilter.Direction.RECEIVED, span = content.span), shown, actions, ::leave)
             }
         }
     }
@@ -188,38 +190,41 @@ private fun BottomPanel(open: Boolean, onClose: () -> Unit, content: @Composable
 
 @Composable
 private fun MonthSheet(held: Held.Month, shown: Shown, actions: HoldActions, leave: (() -> Unit) -> () -> Unit) {
-    val f = remember(shown, held) { shown.overview.monthFacts(held.month, held.accounts) }
-    Head(held.month.label(), "Spent, without fixed costs", f.summary.spent) { Badge(if (f.soFar) "lantern" else "check", MaterialTheme.colorScheme.surfaceVariant, size = 52.dp) }
+    val period = Period(held.month, held.span)
+    val f = remember(shown, held) { shown.overview.monthFacts(period, held.accounts) }
+    Head(period.label(), "Spent, without fixed costs", f.summary.spent) { Badge(if (f.soFar) "lantern" else "check", MaterialTheme.colorScheme.surfaceVariant, size = 52.dp) }
     Tiles {
         val left = f.summary.left
         if (left != null && f.soFar) {
             val perDay = f.leftPerDay
             if (perDay != null) Fact("Left per day", Money.format(perDay)) else if (left < 0) Fact("Over the limit", Money.format(-left)) else Fact("Left", Money.format(left))
         }
-        Fact(if (f.soFar) "Per day so far" else "Per day", Money.format(f.perDay))
-        f.before?.let { Fact(beforeLabel(held.month, f.soFar), Money.format(it)) }
+        f.perDay?.let { Fact(if (f.soFar) "Per day so far" else "Per day", Money.format(it)) }
+        f.perMonth?.let { Fact("Average month", Money.format(it)) }
+        f.before?.let { Fact(beforeLabel(period, f.soFar), Money.format(it)) }
     }
     Largest(f.largest.map { it to it.net }, actions, leave)
     Actions {
-        Action("Show the transactions", "list", leave { actions.list(EntryFilter(accounts = held.accounts, fixed = false), held.month) })
-        Action("Show in Insights", "chart-donut", leave { actions.insights(held.month) })
-        if (f.soFar && held.accounts.isEmpty()) Action(if (f.summary.limit == null) "Set a limit" else "Change the limit of ${Money.format(f.summary.limit!!)}", "lantern", leave(actions::setLimit))
+        Action("Show the transactions", "list", leave { actions.list(EntryFilter(accounts = held.accounts, fixed = false, span = held.span), held.month) })
+        Action("Show in Insights", "chart-donut", leave { actions.insights(period) })
+        if (f.soFar && held.span == Span.MONTH && held.accounts.isEmpty()) Action(if (f.summary.limit == null) "Set a limit" else "Change the limit of ${Money.format(f.summary.limit!!)}", "lantern", leave(actions::setLimit))
     }
 }
 
 @Composable
 private fun CategorySheet(held: Held.OfCategory, shown: Shown, actions: HoldActions, leave: (() -> Unit) -> () -> Unit) {
-    val f = remember(shown, held) { shown.overview.categoryFacts(held.category, held.month, held.accounts, held.withFixed) }
+    val period = Period(held.month, held.span)
+    val f = remember(shown, held) { shown.overview.categoryFacts(held.category, period, held.accounts, held.withFixed) }
     val times = if (f.count == 1) "1 transaction" else "${f.count} transactions"
-    Head(shown.ledger.fullNameOf(held.category), "${held.month.label()}, $times", f.amount) { CategoryBadge(held.category, size = 52.dp, label = null) }
+    Head(shown.ledger.fullNameOf(held.category), "${period.label()}, $times", f.amount) { CategoryBadge(held.category, size = 52.dp, label = null) }
     Tiles {
-        f.before?.let { Fact(beforeLabel(held.month, f.soFar), Money.format(it)) }
+        f.before?.let { Fact(beforeLabel(period, f.soFar), Money.format(it)) }
         f.usual?.let { Fact("Usual month", Money.format(it)) }
         if (f.count > 1) Fact("On average", Money.format(f.amount / f.count))
     }
     Largest(f.largest, actions, leave)
     Actions {
-        val filter = EntryFilter(accounts = held.accounts, categories = setOf(held.category), fixed = if (held.withFixed || held.category.isIncome) null else false)
+        val filter = EntryFilter(accounts = held.accounts, categories = setOf(held.category), fixed = if (held.withFixed || held.category.isIncome) null else false, span = held.span)
         if (f.count > 0) Action("Show the transactions", "list", leave { actions.list(filter, held.month) })
         Action("Edit this category", "palette", leave { actions.edit(held.category) })
     }
@@ -227,8 +232,9 @@ private fun CategorySheet(held: Held.OfCategory, shown: Shown, actions: HoldActi
 
 @Composable
 private fun TotalSheet(title: String, icon: String, month: YearMonth, filter: EntryFilter, shown: Shown, actions: HoldActions, leave: (() -> Unit) -> () -> Unit) {
-    val rows = remember(shown, month, filter) { shown.overview.visible.filter { it.month == month && filter.matches(it) }.sortedByDescending { abs(it.net) } }
-    Head(title, month.label(), rows.sumOf { abs(it.net) }) { Badge(icon, MaterialTheme.colorScheme.surfaceVariant, size = 52.dp) }
+    val period = Period(month, filter.span)
+    val rows = remember(shown, month, filter) { shown.overview.visible.filter { it.month in period && filter.matches(it) }.sortedByDescending { abs(it.net) } }
+    Head(title, period.label(), rows.sumOf { abs(it.net) }) { Badge(icon, MaterialTheme.colorScheme.surfaceVariant, size = 52.dp) }
     Largest(rows.take(6).map { it to it.net }, actions, leave)
     if (rows.isEmpty()) Text(if (filter.fixed == true) "Hold down your rent or a subscription to mark it as a fixed cost." else "Nothing yet.", Modifier.padding(20.dp, 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Actions { if (rows.isNotEmpty()) Action("Show all ${rows.size}", "list", leave { actions.list(filter, month) }) }
@@ -290,8 +296,8 @@ private fun SeveralSheet(ids: List<String>, shown: Shown, model: AppModel, actio
 
 private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
 
-/** While a month is running, the one before only counts up to the same day. */
-private fun beforeLabel(month: YearMonth, soFar: Boolean): String = month.minusMonths(1).let { if (soFar) "${it.format(shortMonth)} by now" else it.label() }
+/** While a month or year is running, the one before only counts up to the same day. */
+private fun beforeLabel(period: Period, soFar: Boolean): String = period.previous?.let { p -> if (!soFar) p.label() else "${if (p.span == Span.MONTH) p.month.format(shortMonth) else p.label()} by now" }.orEmpty()
 
 @Composable
 private fun Head(title: String, detail: String, cents: Long, sign: Boolean = false, badge: @Composable () -> Unit) =

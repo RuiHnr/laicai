@@ -3,16 +3,18 @@ package de.laicai.core
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** What a closer look at one month shows. For the running month, [before] only goes as far as today does in this one. */
+/** What a closer look at one month, one year or everything shows. While it is running, [before] only goes as far as today does in this one. */
 data class MonthFacts(
     val summary: MonthSummary,
-    /** What the month before had cost, or null when there was nothing. */
+    /** What the month or year before had cost, or null when there was nothing to compare with. */
     val before: Long?,
-    /** Whether [before] stops at the same day of the month, because this month isn't over. */
+    /** Whether [before] stops at the same day, because this month or year isn't over. */
     val soFar: Boolean,
-    /** What was spent on an average day. */
-    val perDay: Long,
-    /** Days that are left, today included, or null when the month is over. */
+    /** What was spent on an average day, only for a month. */
+    val perDay: Long?,
+    /** What was spent in an average full month, only for more than one. */
+    val perMonth: Long?,
+    /** Days that are left, today included, only for a month that isn't over. */
     val daysLeft: Int?,
     /** The most expensive ones, largest first. */
     val largest: List<Entry>,
@@ -21,13 +23,13 @@ data class MonthFacts(
     val leftPerDay: Long? get() = daysLeft?.let { days -> summary.left?.takeIf { it > 0 }?.div(days) }
 }
 
-/** What a closer look at one category in one month shows. */
+/** What a closer look at one category shows. */
 data class CategoryFacts(
     val amount: Long,
     val count: Int,
     val before: Long?,
     val soFar: Boolean,
-    /** What the category costs in a usual month: the average of up to six months before this one. */
+    /** What the category costs in a usual month: the average of up to six months before this one. Only for a month. */
     val usual: Long?,
     val largest: List<Pair<Entry, Long>>,
 )
@@ -38,38 +40,42 @@ data class MerchantFacts(val count: Int, val total: Long, val average: Long, val
 private const val USUAL_MONTHS = 6L
 private const val LARGEST = 3
 
-fun Overview.monthFacts(month: YearMonth, accounts: Set<String> = emptySet(), today: LocalDate = LocalDate.now()): MonthFacts {
-    val running = month == YearMonth.from(today)
+fun Overview.monthFacts(period: Period, accounts: Set<String> = emptySet(), today: LocalDate = LocalDate.now()): MonthFacts {
+    val month = period.month
+    val single = period.span == Span.MONTH
+    val running = YearMonth.from(today) in period
     val filter = EntryFilter(accounts = accounts, direction = EntryFilter.Direction.SPENT, fixed = false)
-    val rows = visible.filter { it.month == month && filter.matches(it) }
-    val summary = summary(month, accounts)
+    val rows = visible.filter { it.month in period && filter.matches(it) }
+    val summary = summary(period, accounts)
     val days = if (running) today.dayOfMonth else month.lengthOfMonth()
     return MonthFacts(
         summary = summary,
-        before = before(month, filter, today),
+        before = before(period, filter, today),
         soFar = running,
-        perDay = summary.spent / days,
-        daysLeft = if (running) month.lengthOfMonth() - today.dayOfMonth + 1 else null,
+        perDay = if (single) summary.spent / days else null,
+        perMonth = if (single) null else Insights(this, month, accounts, today).average(period),
+        daysLeft = if (running && single) month.lengthOfMonth() - today.dayOfMonth + 1 else null,
         largest = rows.sortedBy(filter::amount).take(LARGEST),
     )
 }
 
-fun Overview.categoryFacts(category: Category, month: YearMonth, accounts: Set<String> = emptySet(), withFixed: Boolean = true, today: LocalDate = LocalDate.now()): CategoryFacts {
+fun Overview.categoryFacts(category: Category, period: Period, accounts: Set<String> = emptySet(), withFixed: Boolean = true, today: LocalDate = LocalDate.now()): CategoryFacts {
+    val month = period.month
     val filter = EntryFilter(
         accounts = accounts, categories = setOf(category), fixed = if (withFixed || category.isIncome) null else false,
         direction = if (category.isIncome) EntryFilter.Direction.RECEIVED else EntryFilter.Direction.SPENT,
     )
     val all = visible.filter(filter::matches)
-    val rows = all.filter { it.month == month }
+    val rows = all.filter { it.month in period }
     val start = maxOf(firstMonth ?: month, month.minusMonths(USUAL_MONTHS))
     val months = java.time.temporal.ChronoUnit.MONTHS.between(start, month)
     val earlier = all.filter { it.month >= start && it.month < month }
     return CategoryFacts(
         amount = sum(rows, filter),
         count = rows.size,
-        before = before(month, filter, today),
-        soFar = month == YearMonth.from(today),
-        usual = if (months > 0) (sum(earlier, filter) / months).takeIf { it > 0 } else null,
+        before = before(period, filter, today),
+        soFar = YearMonth.from(today) in period,
+        usual = if (months > 0 && period.span == Span.MONTH) (sum(earlier, filter) / months).takeIf { it > 0 } else null,
         largest = rows.map { it to filter.amount(it) }.sortedByDescending { kotlin.math.abs(it.second) }.take(LARGEST),
     )
 }
@@ -88,12 +94,13 @@ fun Overview.sameMerchant(entry: Entry): List<Entry> {
     return entries.filter { it.kind == entry.kind && Overview.key(it.tx) == key }
 }
 
-/** What matched in the month before. In the running month only up to the same day, or the comparison would always look good. */
-private fun Overview.before(month: YearMonth, filter: EntryFilter, today: LocalDate): Long? {
-    val last = month.minusMonths(1)
-    val until = if (month == YearMonth.from(today)) minOf(today.dayOfMonth, last.lengthOfMonth()) else last.lengthOfMonth()
-    if ((firstMonth ?: return null) > last) return null
-    return sum(visible.filter { it.month == last && it.tx.date.dayOfMonth <= until && filter.matches(it) }, filter)
+/** What matched in the month or year before. While this one is running only up to the same day, or the comparison would always look good. */
+private fun Overview.before(period: Period, filter: EntryFilter, today: LocalDate): Long? {
+    val before = period.previous ?: return null
+    val start = if (before.span == Span.YEAR) YearMonth.of(before.month.year, 1) else before.month
+    if ((firstMonth ?: return null) > start) return null
+    val until = if (YearMonth.from(today) !in period) LocalDate.MAX else if (before.span == Span.YEAR) today.minusYears(1) else today.minusMonths(1)
+    return sum(visible.filter { it.month in before && it.tx.date <= until && filter.matches(it) }, filter)
 }
 
 private fun sum(entries: List<Entry>, filter: EntryFilter) = kotlin.math.abs(entries.sumOf(filter::amount))

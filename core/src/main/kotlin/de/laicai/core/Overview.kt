@@ -85,7 +85,11 @@ data class MonthSummary(
     val receivedByCategory: List<Pair<Category, Long>> = emptyList(),
     /** Like [byCategory], [spentByCategory] and [receivedByCategory] together, but by exact category; see [parts]. */
     private val exact: Exact = Exact(),
+    /** With more than one month, [month] is any month of it. */
+    val span: Span = Span.MONTH,
 ) {
+    val period: Period get() = Period(month, span)
+
     /** What is left of the income after everything spent, fixed costs included. */
     val net: Long get() = received - spent - fixed
 
@@ -162,14 +166,17 @@ class Overview(val ledger: Ledger) {
     val firstMonth: YearMonth? = visible.minOfOrNull { it.month }
 
     /** With [accounts] set, only what they paid and received. The monthly limit is for everything together, so it is left out then. */
-    fun summary(month: YearMonth, accounts: Set<String> = emptySet()): MonthSummary {
-        val inMonth = visible.filter { it.month == month }.mapNotNull { it.within(accounts) }
+    fun summary(month: YearMonth, accounts: Set<String> = emptySet()): MonthSummary = summary(Period(month), accounts)
+
+    /** The limit is monthly, so there is none for more than a month. */
+    fun summary(period: Period, accounts: Set<String> = emptySet()): MonthSummary {
+        val inMonth = visible.filter { it.month in period }.mapNotNull { it.within(accounts) }
         val spending = inMonth.filter { it.kind == EntryKind.SPENDING }
         val income = inMonth.filter { it.kind == EntryKind.INCOME }
         val exact = MonthSummary.Exact(byCategory(spending), byCategory(spending.filterNot { it.fixed }), byCategory(income))
         return MonthSummary(
-            month = month,
-            limit = ledger.monthlyLimit.takeIf { accounts.isEmpty() },
+            month = period.month,
+            limit = ledger.monthlyLimit.takeIf { accounts.isEmpty() && period.span == Span.MONTH },
             spent = spending.filterNot { it.fixed }.sumOf { -it.net },
             fixed = spending.filter { it.fixed }.sumOf { -it.net },
             received = income.sumOf { it.net },
@@ -177,6 +184,7 @@ class Overview(val ledger: Ledger) {
             spentByCategory = main(exact.spent),
             receivedByCategory = main(exact.received),
             exact = exact,
+            span = period.span,
         )
     }
 

@@ -82,6 +82,8 @@ import de.laicai.core.MergeRules
 import de.laicai.core.Merging
 import de.laicai.core.Suggestion
 import de.laicai.core.nameOf
+import de.laicai.core.Period
+import de.laicai.core.Span
 import java.time.YearMonth
 import kotlinx.coroutines.flow.collectLatest
 
@@ -150,6 +152,8 @@ private fun Main(shown: Shown, model: AppModel, phoneHasLock: Boolean, confirm: 
     // Open transactions, newest last. "pick:" marks the screen for choosing the other half of a merge.
     var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
+    // How much time Insights shows.
+    var span by rememberSaveable { mutableStateOf(Span.MONTH) }
     var filter by remember { mutableStateOf(EntryFilter()) }
     val block = rememberMonthBlockState()
     // Where a tap on a category or tile came from, so that going back leads there.
@@ -261,9 +265,9 @@ private fun Main(shown: Shown, model: AppModel, phoneHasLock: Boolean, confirm: 
                 ) }
                 Tab.LIST -> ListScreen(shown, padding, month, ::showMonth, filter, { filter = it }, { stack = listOf(it) }, selected.map { it.tx.id }, { picked = it }, model::orderAccounts, model::orderCategories)
                 Tab.INSIGHTS -> InsightsScreen(
-                    shown, padding, month, ::showMonth,
+                    shown, padding, Period(month, span), { showMonth(it.month); span = it.span },
                     CardLinks(
-                        category = { c, accounts, withFixed -> showList(EntryFilter(accounts = accounts, categories = setOf(c), fixed = if (withFixed) null else false)) },
+                        category = { c, accounts, withFixed, time -> showList(EntryFilter(accounts = accounts, categories = setOf(c), fixed = if (withFixed) null else false, span = time)) },
                         list = ::showList, open = { stack = listOf(it) }, rename = { renaming = it }, setLimit = { limitOpen = true }, editCategories = { stack = listOf(CATEGORIES) },
                     ),
                     editingCards, { editingCards = it }, { done, cards -> model.setCards(cards, done) }, model::orderAccounts,
@@ -321,7 +325,7 @@ private fun Main(shown: Shown, model: AppModel, phoneHasLock: Boolean, confirm: 
         HoldSheet(held, shown, model, stack.lastOrNull(), object : HoldActions {
             override fun open(id: String) { stack = stack - id + id }
             override fun list(filter: EntryFilter, month: YearMonth) { stack = emptyList(); showMonth(month); showList(filter) }
-            override fun insights(month: YearMonth) { picked = emptyList(); stack = emptyList(); showMonth(month); origin = null; editingCards = false; tab = Tab.INSIGHTS }
+            override fun insights(period: Period) { picked = emptyList(); stack = emptyList(); showMonth(period.month); span = period.span; origin = null; editingCards = false; tab = Tab.INSIGHTS }
             override fun setLimit() { limitOpen = true }
             override fun rename(id: String) { picked = emptyList(); naming = id }
             override fun merge(id: String) { stack = stack + (PICK + id) }

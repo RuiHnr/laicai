@@ -79,6 +79,8 @@ import de.laicai.core.Entry
 import de.laicai.core.EntryKind
 import de.laicai.core.Ledger
 import de.laicai.core.Money
+import de.laicai.core.Period
+import de.laicai.core.Span
 import de.laicai.core.brand
 import de.laicai.core.isRenamed
 import de.laicai.core.nameOf
@@ -100,6 +102,14 @@ private val longDay = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
 
 /** The year only shows when it isn't this one. */
 fun YearMonth.label(): String = format(if (year == LocalDate.now().year) monthOnly else monthName)
+fun Period.label(): String = when (span) {
+    Span.MONTH -> month.label()
+    Span.YEAR -> "${month.year}"
+    Span.ALL -> "All time"
+}
+/** Goes at the end of a sentence. */
+fun Period.within(): String = if (span == Span.ALL) "so far" else "in ${label()}"
+val Span.label: String get() = when (this) { Span.MONTH -> "Month"; Span.YEAR -> "Year"; Span.ALL -> "All time" }
 fun LocalDate.short(): String = format(shortDay)
 fun LocalDate.header(): String = if (year == LocalDate.now().year) format(headerDay) else format(longDay)
 /** For a row that has no header with its day. */
@@ -233,11 +243,13 @@ fun ScreenTitle(text: String, actions: @Composable RowScope.() -> Unit = {}) =
     }
 
 @Composable
-fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Modifier = Modifier, onHold: () -> Unit = {}) =
+fun PeriodSwitcher(period: Period, onChange: (YearMonth) -> Unit, modifier: Modifier = Modifier, onHold: () -> Unit = {}) =
     Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlyphButton("chevron-left", "Previous month", { onChange(month.minusMonths(1)) })
-        Text(month.label(), Modifier.weight(1f).combinedClickable(onClickLabel = "Back to this month", onLongClickLabel = MORE, onLongClick = onHold) { onChange(YearMonth.now()) }.padding(12.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        GlyphButton("chevron-right", "Next month", { onChange(month.plusMonths(1)) }, enabled = month < YearMonth.now())
+        val unit = if (period.span == Span.YEAR) "year" else "month"
+        val now = YearMonth.now()
+        if (period.span != Span.ALL) GlyphButton("chevron-left", "Previous $unit", { period.previous?.let { onChange(it.month) } })
+        Text(period.label(), Modifier.weight(1f).combinedClickable(onClickLabel = "Back to this $unit", onLongClickLabel = MORE, onLongClick = onHold) { onChange(now) }.padding(12.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (period.span != Span.ALL) GlyphButton("chevron-right", "Next $unit", { period.next(now)?.let { onChange(it.month) } }, enabled = period.next(now) != null)
     }
 
 /** The one main action of a screen. */

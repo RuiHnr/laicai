@@ -156,10 +156,10 @@ fun MonthBlock(
     val number = remember(s.spent, typography) { measurer.measure(Money.format(s.spent), typography.displayLarge, softWrap = false, maxLines = 1) }
     val counting = rolling(s.spent)
     val shownNumber = if (counting == s.spent) number else remember(counting, typography) { measurer.measure(Money.format(counting), typography.displayLarge, softWrap = false, maxLines = 1) }
-    val month = remember(s.month, typography) { measurer.measure(s.month.label(), typography.titleMedium, softWrap = false, maxLines = 1) }
+    val month = remember(s.period, typography) { measurer.measure(s.period.label(), typography.titleMedium, softWrap = false, maxLines = 1) }
     val ofLimit = remember(limit, typography) { limit?.let { measurer.measure("of ${Money.format(it).replace(",00", "")}", typography.bodyLarge, softWrap = false, maxLines = 1) } }
     val spoken = buildString {
-        append("Spent in ${s.month.label()}: ${Money.format(s.spent)}")
+        append("Spent ${s.period.within()}: ${Money.format(s.spent)}")
         if (limit != null) append(" of ${Money.format(limit)}")
         if (s.limitReached) append(", limit reached")
         s.spentByCategory.forEach { (c, cents) -> append(", ${ledger.nameOf(c)} ${Money.format(cents)}") }

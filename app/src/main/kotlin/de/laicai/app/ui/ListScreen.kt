@@ -80,6 +80,8 @@ import de.laicai.core.EntryFilter
 import de.laicai.core.EntryFilter.Direction
 import de.laicai.core.EntryKind
 import de.laicai.core.Money
+import de.laicai.core.Period
+import de.laicai.core.Span
 import de.laicai.core.Category
 import de.laicai.core.categories
 import de.laicai.core.incomeCategories
@@ -103,11 +105,14 @@ fun ListScreen(
     var bin by rememberSaveable { mutableStateOf(false) }
     val inBin = bin && shown.overview.deleted.isNotEmpty()
     val everywhen = filter.query.isNotBlank()
+    val period = Period(month, filter.span)
+    // What is found in all months has no month to move through.
+    val still = everywhen || inBin
     val list = remember(shown, month, filter, hidden, inBin) {
-        (if (inBin) shown.overview.deleted else if (hidden) shown.overview.entries else shown.overview.visible).filter { (everywhen || inBin || it.month == month) && filter.matches(it) }
+        (if (inBin) shown.overview.deleted else if (hidden) shown.overview.entries else shown.overview.visible).filter { (still || it.month in period) && filter.matches(it) }
     }
-    // A search finds a few rows from many months, so there each row has its own date and the headers are months.
-    val dated = everywhen || inBin
+    // With rows from many months, each row has its own date and the headers are months.
+    val dated = still || filter.span != Span.MONTH
     val groups = remember(list, dated) {
         val byDay = list.sortedByDescending { it.tx.date }
         if (dated) byDay.groupBy { it.month.label() } else byDay.groupBy { it.tx.date.header() }
@@ -129,7 +134,7 @@ fun ListScreen(
     val accounts = shown.ledger.accounts
     val hold = LocalHold.current
     val rows = rememberLazyListState()
-    val slide = rememberMonthSlide(month)
+    val slide = rememberMonthSlide(period)
     val selecting = picked.isNotEmpty()
     val focus = LocalFocusManager.current
     fun toggle(e: Entry) {
@@ -140,7 +145,7 @@ fun ListScreen(
     OnTapAgain { rows.animateScrollToItem(0) }
 
     Page(bottom = padding.calculateBottomPadding()) {
-        LazyColumn(Modifier.fillMaxSize().swipeMonths(slide, month, onMonth, enabled = !dated), rows, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().swipeMonths(slide, period, onMonth, enabled = !still), rows, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item(key = "title") {
                 ScreenTitle("Transactions") {
                     TitleButton(if (searching) "x" else "search", if (searching) "Close search" else "Search", {
@@ -199,7 +204,7 @@ fun ListScreen(
                     }
                 }
             }
-            if (!dated) item(key = "month") { MonthSwitcher(month, onMonth) { hold(Held.Month(month, filter.accounts)) } }
+            if (!still) item(key = "month") { PeriodSwitcher(period, onMonth) { hold(Held.Month(month, filter.accounts, filter.span)) } }
             if (inBin) item(key = "bin") {
                 Text("Deleted transactions aren't counted. Hold one to bring it back.", Modifier.padding(20.dp, 10.dp, 20.dp, 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -214,7 +219,7 @@ fun ListScreen(
                     when {
                         filter.fixed == true && shown.overview.visible.none { it.fixed } -> "No fixed costs yet. Open your rent or a subscription and switch on Fixed cost."
                         everywhen -> "Nothing found."
-                        else -> "Nothing here in ${month.label()}."
+                        else -> "Nothing here ${period.within()}."
                     },
                     Modifier.slides(slide).padding(20.dp, 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                 )

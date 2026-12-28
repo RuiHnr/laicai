@@ -12,6 +12,8 @@ data class EntryFilter(
     /** Cents, compared with the size of what the row shows, whichever way the money went. */
     val min: Long? = null,
     val max: Long? = null,
+    /** How much time around the month in view. The list picks the rows, because only it knows that month. */
+    val span: Span = Span.MONTH,
 ) {
     enum class Direction { ALL, SPENT, RECEIVED }
 

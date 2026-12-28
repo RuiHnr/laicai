@@ -83,6 +83,8 @@ import de.laicai.core.nameOf
 import de.laicai.core.subcategories
 import java.io.File
 import java.time.LocalDate
+import de.laicai.core.Period
+import de.laicai.core.Span
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
@@ -330,7 +332,9 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Show subcategories of Eating out").performScrollTo().performClick()
         settle()
         shot("insights-subcategories")
-        rule.onNodeWithText("Ice cream").performScrollTo().performClick()
+        // Far enough that it isn't behind the tabs.
+        rule.onNodeWithText("Net summary").performScrollTo()
+        rule.onNodeWithText("Ice cream").performClick()
         settle()
         rule.onNodeWithText("Clear filters").assertExists()
         rule.onAllNodesWithText("Trattoria Roma").onFirst().assertExists()
@@ -452,7 +456,7 @@ class ScreensTest {
         shot("split-list-gifts")
         tap("Insights")
         settle()
-        rule.onNodeWithText("Gifts").performScrollTo().assertExists()
+        rule.onAllNodesWithText("Gifts").onFirst().performScrollTo().assertExists()
         shot("split-insights")
 
         tap("Transactions")
@@ -780,7 +784,7 @@ class ScreensTest {
         tap("Insights")
         val payPal = hasContentDescription("PayPal") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         rule.onNode(hasText("All") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsSelected()
-        rule.onNodeWithText("Housing").assertExists()
+        assertTrue(rule.onAllNodesWithText("Housing").fetchSemanticsNodes().isNotEmpty())
         rule.onNode(payPal).performClick()
         rule.waitForIdle()
         rule.onNode(payPal).assertIsSelected()
@@ -789,7 +793,7 @@ class ScreensTest {
         rule.onNodeWithText("Accounts").performScrollTo()
         shot("insights-paypal-accounts")
         // A category opens with the same account chosen.
-        rule.onNodeWithText("Subscriptions").performScrollTo().performClick()
+        rule.onAllNodesWithText("Subscriptions").onFirst().performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Netflix").assertExists()
         rule.onNode(hasContentDescription("PayPal") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsSelected()
@@ -800,7 +804,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Edit cards").performScrollTo()
         rule.onNode(payPal).performScrollTo().assertIsSelected().performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Housing").assertExists()
+        assertTrue(rule.onAllNodesWithText("Housing").fetchSemanticsNodes().isNotEmpty())
     }
 
     /** Draws every logo once, so a broken drawing fails here and not on the phone. */
@@ -1463,7 +1467,7 @@ class ScreensTest {
         rule.onNodeWithText("Clear filters").assertExists()
     }
 
-    @Config(sdk = [35], qualifiers = "w411dp-h4300dp-xhdpi")
+    @Config(sdk = [35], qualifiers = "w411dp-h4900dp-xhdpi")
     @Test fun holdingInTheCards() {
         start(change = ::manyMonths)
         tap("Insights")
@@ -1472,7 +1476,7 @@ class ScreensTest {
         hold("Zalando")
         rule.onNodeWithText("Rename").assertExists()
         closeSheet()
-        rule.onAllNodesWithContentDescription(YearMonth.now().minusMonths(1).label(), substring = true).onLast().performTouchInput { longClick() }
+        rule.onAllNodesWithContentDescription(YearMonth.now().minusMonths(1).label() + ":", substring = true).onLast().performTouchInput { longClick() }
         shot("hold-in-cards")
         rule.onNodeWithText("Show in Insights").assertExists()
         closeSheet()
@@ -1856,20 +1860,20 @@ class ScreensTest {
         rule.onNodeWithText("on 1 shared bill, taken off your spending").assertExists()
     }
 
-    @Config(qualifiers = "w411dp-h4300dp-xhdpi")
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
     @Test fun everyCardShows() = everyCard(false)
 
-    @Config(qualifiers = "w411dp-h4300dp-xhdpi")
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
     @Test fun everyCardShowsInDark() = everyCard(true)
 
-    @Config(qualifiers = "w360dp-h4300dp-xhdpi")
+    @Config(qualifiers = "w360dp-h4900dp-xhdpi")
     @Test fun everyCardShowsOnASmallPhone() {
         start { l -> manyMonths(l).let { m -> m.copy(txs = m.txs.map { it.copy(amount = it.amount * 20) }, allocations = emptyList(), insightCards = m.insightCards!!.reversed()) } }
         tap("Insights")
         shot("cards-small")
     }
 
-    @Config(qualifiers = "w411dp-h4300dp-xhdpi")
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
     @Test fun cardsWithoutAnyData() {
         start { Ledger(insightCards = CardKind.entries.map(InsightCard::of)) }
         tap("Insights")
@@ -1877,31 +1881,103 @@ class ScreensTest {
         rule.onNodeWithText("Set a monthly limit to see this.").assertExists()
     }
 
+    /** Sheets never settle here, so time only moves on when told to. */
+    private fun addCard(kind: CardKind) {
+        rule.onNodeWithText("Add a card").performScrollTo()
+        // Out from behind the tabs.
+        rule.onRoot().performTouchInput { swipeUp(centerY, centerY - 300f) }
+        settle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Add a card").performClick()
+        fun wait() = repeat(20) { rule.mainClock.advanceTimeBy(48); ShadowLooper.idleMainLooper() }
+        wait()
+        shot("cards-add-$kind")
+        rule.onNodeWithContentDescription("Add ${kind.title}").performClick()
+        wait()
+        rule.mainClock.autoAdvance = true
+    }
+
     @Test fun cardsCanBeChosen() {
         start(change = ::manyMonths)
         rule.runOnUiThread { model.setCards(InsightCard.START) }
         tap("Insights")
-        tap("Edit cards")
+        // Holding a card starts it, and the cards stay where and what they are.
+        rule.onNodeWithText("On track").performScrollTo()
+        rule.onNodeWithText("Average month").performTouchInput { longClick() }
         settle()
         shot("cards-choose")
+        rule.onNodeWithContentDescription("Done").assertExists()
         rule.onNodeWithText("Reset").assertDoesNotExist()
-        tap("Remove Left per day")
+        rule.onNodeWithContentDescription("Remove Left per day").performScrollTo().performClick()
         settle()
         assertEquals(InsightCard.START.filter { it.kind != CardKind.PER_DAY }, ledger.cards)
-        rule.onNodeWithContentDescription("Add Top shops").performScrollTo().performClick()
+        // Their insides only show for now, but they still open and close.
+        rule.onNodeWithText("Received").performScrollTo().performClick()
+        settle()
+        rule.onNodeWithContentDescription("Done").assertExists()
+        rule.onNodeWithText("Net summary").performClick()
+        settle()
+        assertTrue(ledger.cards[1].collapsed)
+        shot("cards-choose-collapsed")
+        addCard(CardKind.SHOPS)
         settle()
         shot("cards-added")
         assertEquals(CardKind.SHOPS, ledger.cards.last().kind)
-        rule.onNodeWithContentDescription("Add Top shops").assertDoesNotExist()
-        // One category can be there more than once.
-        repeat(2) { rule.onNodeWithContentDescription("Add One category").performScrollTo().performClick(); settle() }
-        assertEquals(2, ledger.cards.count { it.kind == CardKind.CATEGORY })
-        rule.onNodeWithText("Reset").performClick()
+        rule.onNodeWithText("Reset").performScrollTo().performClick()
         settle()
         assertEquals(null, ledger.insightCards)
+        rule.onNodeWithContentDescription("Done").performClick()
+        settle()
+        rule.onNodeWithContentDescription("Remove Net summary").assertDoesNotExist()
+        rule.onNodeWithText("Average month").performScrollTo()
+        rule.onNodeWithText("Received").performClick()
+        settle()
+        rule.onNodeWithText("Clear filters").assertExists()
     }
 
-    @Config(qualifiers = "w411dp-h4300dp-xhdpi")
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
+    @Test fun insightsForAYearAndAllTime() = periods(false)
+
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
+    @Test fun insightsForAYearAndAllTimeInDark() = periods(true)
+
+    private fun periods(dark: Boolean) {
+        start(dark) { l -> manyMonths(l).let { m -> m.copy(txs = m.txs + m.txs.filter { it.id.startsWith("more-") }.map { it.copy(id = "older-" + it.id, date = it.date.minusYears(1)) }) } }
+        tap("Insights")
+        val now = YearMonth.now()
+        rule.onNodeWithText("Year").performClick()
+        settle()
+        shot("insights-year")
+        rule.onNodeWithText("Left per day").assertDoesNotExist()
+        rule.onNodeWithText("Only for a month: Left per day, On track, More or less than usual.").assertExists()
+        rule.onNodeWithText("over ${now.monthValue - 1} full months").assertExists()
+        tap("Previous year")
+        settle()
+        rule.onAllNodesWithText("${now.year - 1}").onFirst().assertExists()
+        shot("insights-year-before")
+        rule.onAllNodesWithText("All time").onFirst().performClick()
+        settle()
+        shot("insights-all")
+        rule.onNodeWithText("Years").assertExists()
+        rule.onNodeWithContentDescription("Previous year").assertDoesNotExist()
+        // A bar leads into its year, and there one leads into its month.
+        rule.onAllNodes(hasContentDescription("${now.year - 1}: ", substring = true)).onLast().performClick()
+        settle()
+        rule.onNodeWithText("Months").assertExists()
+        rule.onNodeWithContentDescription("Next year").assertExists()
+        // The whole year's transactions.
+        rule.onAllNodesWithText("Received").onFirst().performClick()
+        settle()
+        shot("list-year")
+        rule.onNodeWithText("Clear filters").assertExists()
+        rule.onNodeWithContentDescription("Previous year").assertExists()
+        rule.onNodeWithText(Money.format(Overview(ledger).summary(Period(now.minusYears(1), Span.YEAR)).received)).assertExists()
+        rule.onNodeWithText("Clear filters").performClick()
+        settle()
+        rule.onNodeWithContentDescription("Previous month").assertExists()
+    }
+
+    @Config(qualifiers = "w411dp-h4900dp-xhdpi")
     @Test fun cardsCanBeCollapsed() {
         start(change = ::manyMonths)
         tap("Insights")
@@ -1916,7 +1992,7 @@ class ScreensTest {
         rule.onNodeWithText("than usual by today", substring = true).assertExists()
         // All of them, each still with its main number.
         tap("Collapse By category")
-        for (c in CardKind.entries - CardKind.RING) rule.onNodeWithText(if (c == CardKind.CATEGORY) "Eating out" else c.title).performClick()
+        for (c in CardKind.entries - CardKind.RING) rule.onAllNodesWithText(if (c == CardKind.CATEGORY) "Eating out" else c.title).onFirst().performClick()
         settle()
         assertTrue(ledger.cards.all { it.collapsed })
         shot("cards-all-collapsed")
@@ -1930,17 +2006,43 @@ class ScreensTest {
         tap("Insights")
         tap("Edit cards")
         settle()
-        // The handle of the fourth moves right away, without holding it first.
+        fun first() = ledger.cards.take(3).map { it.kind }
+        rule.onNodeWithText("Average month").performScrollTo()
+        settle()
+        shot("cards-editing")
+        val title = rule.onNodeWithText("Net summary")
         rule.mainClock.autoAdvance = false
-        val line = rule.onAllNodesWithText("Left per day").onLast()
-        val step = with(rule.density) { 60.dp.toPx() }
-        line.performTouchInput { down(androidx.compose.ui.geometry.Offset(-20.dp.toPx(), center.y)) }
-        repeat(14) { line.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -step / 4)) }; rule.mainClock.advanceTimeBy(48) }
+        val top = title.fetchSemanticsNode().boundsInRoot.top
+        title.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(700)
+        repeat(12) { if (it == 5) shot("cards-dragging-first"); title.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 24.dp.toPx())) }; rule.mainClock.advanceTimeBy(48) }
         shot("cards-dragging")
-        line.performTouchInput { up() }
+        assertTrue("$top ${title.fetchSemanticsNode().boundsInRoot.top}", title.fetchSemanticsNode().boundsInRoot.top > top + 200)
+        title.performTouchInput { up() }
         rule.mainClock.autoAdvance = true
         settle()
-        assertEquals(listOf(CardKind.PER_DAY, CardKind.RING, CardKind.NET), ledger.cards.take(3).map { it.kind })
+        assertEquals(CardKind.RING, first()[0])
+        assertTrue("${first()}", ledger.cards.indexOfFirst { it.kind == CardKind.NET } > 1)
+        shot("cards-dragged")
+        rule.onNodeWithContentDescription("Done").assertExists()
+    }
+
+    /** The hold that begins the editing goes right on to move the card. */
+    @Test fun aCardCanBeMovedInOneGo() {
+        start()
+        tap("Insights")
+        rule.onNodeWithText("Average month").performScrollTo()
+        settle()
+        val title = rule.onNodeWithText("Net summary")
+        rule.mainClock.autoAdvance = false
+        title.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(700)
+        repeat(12) { title.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 24.dp.toPx())) }; rule.mainClock.advanceTimeBy(48) }
+        title.performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.onNodeWithContentDescription("Done").assertExists()
+        assertTrue(ledger.cards.indexOfFirst { it.kind == CardKind.NET } > 1)
     }
 
     @Test fun cardsLeadToTheirTransactions() {
@@ -1989,6 +2091,8 @@ class ScreensTest {
         card = InsightCard.of(CardKind.SHOPS)
         rule.waitForIdle()
         rule.onNodeWithText("Year").performClick()
-        assertTrue(card.year)
+        assertEquals(Span.YEAR, card.ownSpan)
+        rule.onNodeWithText("Same").performClick()
+        assertEquals(null, card.ownSpan)
     }
 }

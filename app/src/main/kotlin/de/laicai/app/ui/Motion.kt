@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import de.laicai.core.Period
+import de.laicai.core.Span
 import java.time.YearMonth
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -162,23 +164,24 @@ class MonthSlide(internal val offset: Animatable<Float, AnimationVector1D>) {
 }
 
 @Composable
-fun rememberMonthSlide(month: YearMonth): MonthSlide {
+fun rememberMonthSlide(period: Period): MonthSlide {
     val slide = remember { MonthSlide(Animatable(0f)) }
-    val before = remember { arrayOf(month) }
-    LaunchedEffect(month) {
-        if (month == before[0]) return@LaunchedEffect
-        val later = month > before[0]
-        before[0] = month
+    val before = remember { arrayOf(period) }
+    LaunchedEffect(period) {
+        val last = before[0]
+        before[0] = period
+        if (period == last || (period.span == last.span && period.span == Span.ALL)) return@LaunchedEffect
+        val later = if (period.span != last.span) period.span > last.span else period.month > last.month
         slide.offset.snapTo(slide.width * if (later) 0.25f else -0.25f)
         slide.offset.animateTo(0f, spring(0.86f, 420f))
     }
     return slide
 }
 
-/** Swiping sideways anywhere on this goes to the next or previous month. The current month is the last one. */
+/** Swiping sideways anywhere on this goes to the next or previous month or year. The current one is the last. */
 @Composable
-fun Modifier.swipeMonths(slide: MonthSlide, month: YearMonth, onMonth: (YearMonth) -> Unit, enabled: Boolean = true): Modifier =
-    swipes(slide, { onMonth(month.minusMonths(1)) }, { onMonth(month.plusMonths(1)) }.takeIf { month < YearMonth.now() }, enabled)
+fun Modifier.swipeMonths(slide: MonthSlide, period: Period, onMonth: (YearMonth) -> Unit, enabled: Boolean = true): Modifier =
+    swipes(slide, period.previous?.let { { onMonth(it.month) } }, period.next(YearMonth.now())?.let { { onMonth(it.month) } }, enabled && period.span != Span.ALL)
 
 /** Swiping sideways goes [back] with the finger moving right, and [on] with it moving left. Null where there is nothing. */
 @Composable
